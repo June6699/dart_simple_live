@@ -19,6 +19,7 @@ import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_app/services/current_room_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
+import 'package:simple_live_app/services/follow_status_snapshot_store.dart';
 import 'package:simple_live_app/services/live_notification_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -222,6 +223,8 @@ class FollowService extends GetxService {
       return;
     }
     followList.assignAll(list);
+    // 先还原上次的开播状态与封面标题，列表不必等全量刷新就能显示
+    FollowStatusSnapshotStore.restore(followList);
     if (updateStatus) {
       unawaited(startUpdateStatus(force: forceUpdateStatus));
     }
@@ -241,13 +244,12 @@ class FollowService extends GetxService {
     if (manual > 0) {
       return manual.clamp(1, count).toInt();
     }
-    var concurrency = 2;
-    if (count <= 50) {
-      concurrency = count < 2 ? count : 2;
-    } else if (count <= 200) {
-      concurrency = 3;
-    } else {
-      concurrency = 4;
+    // 与桌面端对齐：默认就给到 4 并发，只有关注数少于 4 时才降档。
+    // 原实现 <=50 关注只用 2 并发，几十个关注也要等很久；
+    // 抖音的限速仍由 DouyinFollowRefreshLimiter 单独处理。
+    var concurrency = 4;
+    if (count < 4) {
+      concurrency = count;
     }
     return concurrency.clamp(1, count).toInt();
   }
@@ -1354,6 +1356,8 @@ class FollowService extends GetxService {
     notLiveList.assignAll(
       sortFollowUsers(followList.where((x) => x.liveStatus.value != 2)),
     );
+    // 状态每次变化都落一份快照，供下次冷启动立即还原
+    FollowStatusSnapshotStore.save(followList);
     _updatedListController.add(0);
   }
 
