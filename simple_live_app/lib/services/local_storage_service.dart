@@ -166,6 +166,9 @@ class LocalStorageService extends GetxService {
   static const String kFollowPageSize = "FollowPageSize";
   static const String kFollowRefreshTaskState = "FollowRefreshTaskState";
   static const String kFollowRefreshTaskTargets = "FollowRefreshTaskTargets";
+
+  /// 关注列表直播状态快照，用于冷启动时先还原上次状态
+  static const String kFollowStatusSnapshot = "FollowStatusSnapshot";
   static const String kUserRemarks = "UserRemarks";
   static const String kLastLiveRoom = "LastLiveRoom";
   static const String kLastLiveRoomResumePending = "LastLiveRoomResumePending";
