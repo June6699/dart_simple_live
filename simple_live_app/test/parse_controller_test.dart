@@ -251,6 +251,33 @@ void main() {
       );
     });
 
+    test('resolves huya hy.fan short links without a Cookie', () async {
+      const target =
+          'https://www.huya.com/31363923?shareid=13258102459890997944&source=android&hyaction=live';
+      final adapter = _RedirectAdapter({
+        'https://hy.fan/CCZ5SO1': () => ResponseBody.fromString(
+              '',
+              301,
+              headers: {
+                'location': [target],
+              },
+            ),
+        target: () => ResponseBody.fromString('', 200),
+      });
+
+      final result = await _controllerWithRedirects(adapter)
+          .parse('直播间链接 https://hy.fan/CCZ5SO1');
+
+      expect(result.first, '31363923');
+      expect(result.last.id, 'huya');
+      expect(
+        adapter.requests
+            .expand((request) => request.headers.keys)
+            .map((key) => key.toLowerCase()),
+        isNot(contains('cookie')),
+      );
+    });
+
     test('gives up on short-link chains beyond the depth limit', () async {
       final adapter = _RedirectAdapter({
         'https://v.douyin.com/a': () => ResponseBody.fromString(

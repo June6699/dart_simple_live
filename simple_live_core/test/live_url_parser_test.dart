@@ -96,6 +96,21 @@ void main() {
       expect(result.roomId, "660148");
     });
 
+    test('虎牙 hy.fan 分享短链', () {
+      for (final url in [
+        "https://hy.fan/CCZ5SO1",
+        "https://hy.fan/BRvOVTS",
+        "HTTPS://HY.FAN/Byi7RLv",
+        "hy.fan/huosuS",
+      ]) {
+        final result = parse(url);
+        expect(result, isNotNull, reason: url);
+        expect(result!.siteId, LiveUrlParser.siteHuya);
+        expect(result.isShortLink, isTrue);
+        expect(result.roomId, isEmpty);
+      }
+    });
+
     test('快手房间与短链', () {
       final room = parse("https://live.kuaishou.com/u/vvvy");
       expect(room!.siteId, LiveUrlParser.siteKuaishou);

@@ -101,6 +101,7 @@ https://live.bilibili.com/xxxxx
 https://b23.tv/xxxxx
 虎牙直播：
 https://www.huya.com/xxxxx
+https://hy.fan/xxxxx
 斗鱼直播：
 https://www.douyu.com/xxxxx
 https://www.douyu.com/topic/xxx?rid=xxx

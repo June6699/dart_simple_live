@@ -53,6 +53,10 @@ class LiveUrlParser {
     if (host == "v.kuaishou.com") {
       return LiveParsedUrl(siteId: siteKuaishou, uri: uri, isShortLink: true);
     }
+    // 虎牙 App 分享短链，301 到 www.huya.com/<roomId>?shareid=...
+    if (host == "hy.fan" || host.endsWith(".hy.fan")) {
+      return LiveParsedUrl(siteId: siteHuya, uri: uri, isShortLink: true);
+    }
 
     if (host == "live.kuaishou.com" ||
         host == "m.chenzhongtech.com" ||
