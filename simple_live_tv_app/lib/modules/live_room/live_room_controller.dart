@@ -1001,13 +1001,17 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       seconds: settings.effectiveLiveEventFlowWindowSeconds,
     );
     final minDisplayCount = settings.effectiveLiveEventFlowMinCount;
+    // 动态摘要上限跟随「动态保留数量」设置，不再固定截断为 3 条
+    final maxDisplayItems = settings.liveEventFlowLimit.value;
     if (_liveEventFlowAggregator.countWindow == countWindow &&
-        _liveEventFlowAggregator.minDisplayCount == minDisplayCount) {
+        _liveEventFlowAggregator.minDisplayCount == minDisplayCount &&
+        _liveEventFlowAggregator.maxDisplayItems == maxDisplayItems) {
       return;
     }
     _liveEventFlowAggregator = LiveRepeatedDanmuAggregator(
       countWindow: countWindow,
       minDisplayCount: minDisplayCount,
+      maxDisplayItems: maxDisplayItems,
     );
     liveEventFlows.clear();
   }

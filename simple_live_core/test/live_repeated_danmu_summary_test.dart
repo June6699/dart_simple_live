@@ -52,6 +52,30 @@ void main() {
       expect(aggregator.preview(), hasLength(3));
     });
 
+    test('respects a custom maxDisplayItems instead of stopping at three', () {
+      final aggregator = LiveRepeatedDanmuAggregator(
+        minDisplayCount: 1,
+        maxDisplayItems: 6,
+      );
+
+      for (var i = 6; i >= 1; i--) {
+        for (var hit = 0; hit < i; hit++) {
+          aggregator.add('弹幕$i');
+        }
+      }
+
+      final summaries = aggregator.preview();
+      expect(summaries, hasLength(6));
+      expect(summaries.map((item) => item.text), [
+        '弹幕6',
+        '弹幕5',
+        '弹幕4',
+        '弹幕3',
+        '弹幕2',
+        '弹幕1',
+      ]);
+    });
+
     test('expires hits outside the rolling count window', () {
       final start = DateTime(2026, 6, 7, 12);
       final aggregator = LiveRepeatedDanmuAggregator(
