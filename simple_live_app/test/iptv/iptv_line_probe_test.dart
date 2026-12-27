@@ -11,11 +11,13 @@ void main() {
 
   late HttpServer server;
   late String base;
+  String? lastRangeHeader;
 
   setUpAll(() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = "http://${server.address.address}:${server.port}";
     server.listen((req) async {
+      lastRangeHeader = req.headers.value('range');
       final res = req.response;
       switch (req.uri.path) {
         case "/ok.m3u8":
@@ -47,6 +49,7 @@ void main() {
   });
 
   Future<IptvLineProbeResult> probePath(String path) async {
+    lastRangeHeader = null;
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 3),
       receiveTimeout: const Duration(seconds: 3),
@@ -67,6 +70,12 @@ void main() {
   test('直接返回 TS 字节，判可播', () async {
     final r = await probePath("/direct.ts");
     expect(r.status, 1, reason: r.detail);
+  });
+
+  test('探测请求带 Range 只取流头，避免服务端下发整段媒体', () async {
+    final r = await probePath("/direct.ts");
+    expect(r.status, 1, reason: r.detail);
+    expect(lastRangeHeader, "bytes=0-2047");
   });
 
   test('HTTP 403 判不可用，不再当绿色', () async {

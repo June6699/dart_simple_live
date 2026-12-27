@@ -416,6 +416,8 @@ class IptvChannelsPage extends GetView<IptvChannelsController> {
 
   /// 频道项：副标题展示分组、线路数、可用数与各源探活胶囊
   Widget _buildChannelItem(AggregatedChannel channel, int index) {
+    // 只对当前可见频道排队探测，滚动到哪测到哪，避免进页就把全部频道一起打开
+    controller.scheduleChannelProbe(channel);
     final fav = controller.isFavoriteChannel(channel);
     return Card(
       child: ListTile(
@@ -555,7 +557,7 @@ class IptvChannelsPage extends GetView<IptvChannelsController> {
 
   /// 线路探活胶囊：状态色淡底 + 圆点 + 源名称（同源多线路带序号），检测中显示微型进度
   Widget _buildLineChip(IptvLine line, String label) {
-    final status = controller.lineStatus[line.url] ?? 0;
+    final status = controller.lineStatus[line.url] ?? 4;
     final (dotColor, textColor) = switch (status) {
       1 => (Colors.green, Colors.green.shade800),
       2 => (Colors.amber, Colors.amber.shade900),

@@ -33,8 +33,9 @@ class IptvLineProbe {
   /// 避免一条慢线路长时间占住并发通道
   static const Duration overallTimeout = Duration(seconds: 10);
 
-  /// 默认探测并发数：worker 池模式，一条慢线路不会拖住同批其余线路
-  static const int defaultConcurrency = 16;
+  /// 默认探测并发数：固定少量 worker 依次领取，避免同时打开大量直播流把带宽打满；
+  /// 一条慢线路也不会拖住同批其余线路
+  static const int defaultConcurrency = 4;
 
   /// 每次请求最多读取的字节数，足够判断文件类型与取到 m3u8 首个地址
   static const int _maxBytes = 2048;
@@ -112,13 +113,15 @@ class IptvLineProbe {
   static IptvLineProbeResult _fail(Stopwatch sw, String detail) =>
       IptvLineProbeResult(3, sw.elapsedMilliseconds, detail);
 
-  /// 请求并读取流头；不校验状态码（4xx/5xx 也正常返回给上层判定）
+  /// 请求并读取流头；不校验状态码（4xx/5xx 也正常返回给上层判定）。
+  /// 带上 Range 只请求流头 [_maxBytes] 字节，服务端支持分段时不会再下发整段媒体数据。
   static Future<_ProbeResponse?> _fetch(Dio dio, String url) async {
     final resp = await dio.get<ResponseBody>(
       url,
       options: Options(
         responseType: ResponseType.stream,
         validateStatus: (_) => true,
+        headers: {"Range": "bytes=0-${_maxBytes - 1}"},
       ),
     );
     final body = resp.data;

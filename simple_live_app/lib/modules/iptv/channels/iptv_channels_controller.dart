@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -48,15 +49,26 @@ class IptvChannelsController extends BaseController {
   final Map<String, GlobalKey> groupItemKeys = {};
   final Map<String, GlobalKey> sourceItemKeys = {};
 
-  /// 线路连通状态：0=检测中，1=绿色（校验可播且快），2=黄色（校验可播但慢），3=红色（不可用），4=未检测（超出上限，灰色静态）
+  /// 线路连通状态：0=检测中，1=绿色（校验可播且快），2=黄色（校验可播但慢），3=红色（不可用），4=未检测（尚未轮到或超出上限，灰色静态）
   final lineStatus = <String, int>{}.obs;
 
-  /// 单轮探测上限：国际源线路可达上万条，超过上限的线路标记为未检测，不做网络探测
+  /// 整个频道页生命周期内的探测上限：超过的线路保持未检测，不做网络探测
   static const int maxProbeCount = 500;
 
-  /// 线路探测取消标记与独立客户端，离开页面即中止
-  bool _probeCancelled = false;
+  /// 探测并发：只对当前可见频道的线路做小批量探测，避免进页一次性打开大量直播流
+  static const int probeConcurrency = IptvLineProbe.defaultConcurrency;
+
+  /// 探测代际：重新加载频道数据或离开页面时递增，旧队列的异步结果全部作废
+  int _probeGeneration = 0;
+  /// 独立探测客户端，离开页面即关闭
   Dio? _probeDio;
+  /// 待探测线路队列与已登记集合（同一 URL 只探测一次）
+  final Queue<String> _probeQueue = Queue<String>();
+  final Set<String> _probeRequested = {};
+  /// 构建期去重：同一帧内同一频道只调度一次可见探测
+  final Set<String> _probeScheduledChannels = {};
+  bool _probeWorkerRunning = false;
+  int _probeStartedCount = 0;
 
   /// 探测后动态重排：收集状态变化的 URL，节流重建各频道线路顺序，
   /// 保证播放拿到的列表永远是「最新可用优先」
@@ -97,7 +109,6 @@ class IptvChannelsController extends BaseController {
         onSourceResult: _onSourceResult,
       );
       _applyParseResult(result);
-      _startLineStatusCheck(result.channels);
     } catch (e) {
       handleError(e, showPageError: true);
     } finally {
@@ -138,65 +149,109 @@ class IptvChannelsController extends BaseController {
         currentGroup.value = "";
       }
     }
+    _seedKnownLineStatuses(result.channels);
     applyFilter();
   }
 
-  /// 异步检测线路连通性：URL 去重 + TTL 缓存复用 + 控制并发，离开页面立即中止
-  Future<void> _startLineStatusCheck(List<AggregatedChannel> channels) async {
-    // 上一次探测若还在跑，先作废
+  /// 只登记新鲜缓存与最近已知状态，不在这里发起网络探测；
+  /// 真正的探测由列表项可见时通过 [scheduleChannelProbe] 按需触发。
+  void _seedKnownLineStatuses(List<AggregatedChannel> channels) {
     _cancelLineStatusCheck();
+    _dirtyProbeUrls.clear();
+    _resortTimer?.cancel();
+    _resortTimer = null;
     final service = IptvService.instance;
-    final pending = <String>[];
     final seen = <String>{};
     for (final line in channels.expand((e) => e.lines)) {
-      // 镜像源重复 URL 只探测一次
       if (!seen.add(line.url)) continue;
       final fresh = service.freshLineStatus(line.url);
       if (fresh != null) {
         lineStatus[line.url] = fresh;
       } else {
-        // 新鲜缓存未命中：先展示最近已知状态（暖启动），仍排入重探队列
-        final known = service.lastKnownLineInfo(line.url);
-        lineStatus[line.url] = known?.status ?? 0;
-        pending.add(line.url);
+        lineStatus[line.url] = service.lastKnownLineInfo(line.url)?.status ?? 4;
       }
     }
-    if (pending.isEmpty) return;
-    _probeCancelled = false;
-    final dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 5),
-      receiveTimeout: const Duration(seconds: 5),
-    ));
-    _probeDio = dio;
-    // 超出单轮探测上限的线路不发起请求；已有最近已知状态的保持展示，仅未知线路标灰色
-    if (pending.length > maxProbeCount) {
-      for (var i = maxProbeCount; i < pending.length; i++) {
-        if ((lineStatus[pending[i]] ?? 0) == 0) {
-          lineStatus[pending[i]] = 4;
-        }
+  }
+
+  /// 列表项构建时登记：只把当前可见频道的线路加入探测队列（滚动到哪测到哪）。
+  /// 同一 URL 只探测一次，并发受 [probeConcurrency] 限制。
+  void scheduleChannelProbe(AggregatedChannel channel) {
+    final key = identityHashCode(channel).toString();
+    if (!_probeScheduledChannels.add(key)) return;
+    final generation = _probeGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _probeScheduledChannels.remove(key);
+      if (generation != _probeGeneration) return;
+      _enqueueChannelProbe(channel);
+    });
+  }
+
+  void _enqueueChannelProbe(AggregatedChannel channel) {
+    final service = IptvService.instance;
+    var added = false;
+    for (final line in channel.lines) {
+      final url = line.url;
+      if (!_probeRequested.add(url)) continue;
+      final fresh = service.freshLineStatus(url);
+      if (fresh != null) {
+        lineStatus[url] = fresh;
+        continue;
       }
-      pending.removeRange(maxProbeCount, pending.length);
+      if (_probeStartedCount >= maxProbeCount) {
+        lineStatus[url] = 4;
+        continue;
+      }
+      _probeQueue.add(url);
+      added = true;
     }
+    if (added) {
+      unawaited(_drainProbeQueue(_probeGeneration));
+    }
+  }
+
+  /// 小批量顺序取队列探测：每批最多 [probeConcurrency] 条，批间让出事件循环，
+  /// 结果逐条回写并缓存；重新加载或离开页面后旧代际的迟到结果全部丢弃。
+  Future<void> _drainProbeQueue(int generation) async {
+    if (_probeWorkerRunning) return;
+    _probeWorkerRunning = true;
     try {
-      // worker 池并发探测：慢线路不拖住其他通道，真实可播性校验（HTTP 错误码、200 非视频、m3u8 分片断流都会判红）
-      await IptvLineProbe.probeAll(
-        dio,
-        pending,
-        isCancelled: () => _probeCancelled,
-        onResult: (url, result) =>
-            _recordLineStatus(url, result.status, result.latencyMs),
-      );
+      while (generation == _probeGeneration && _probeQueue.isNotEmpty) {
+        final batch = <String>[];
+        while (batch.length < probeConcurrency && _probeQueue.isNotEmpty) {
+          final url = _probeQueue.removeFirst();
+          if (_probeStartedCount >= maxProbeCount) {
+            lineStatus[url] = 4;
+            continue;
+          }
+          _probeStartedCount++;
+          lineStatus[url] = 0;
+          batch.add(url);
+        }
+        if (batch.isEmpty) break;
+        final dio = _probeDio ??= Dio(BaseOptions(
+          connectTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 5),
+        ));
+        await IptvLineProbe.probeAll(
+          dio,
+          batch,
+          concurrency: probeConcurrency,
+          isCancelled: () => generation != _probeGeneration,
+          onResult: (url, result) {
+            if (generation != _probeGeneration) return;
+            _recordLineStatus(url, result.status, result.latencyMs);
+          },
+        );
+      }
     } finally {
-      if (_probeDio == dio) {
-        _probeDio = null;
-        dio.close();
+      if (generation == _probeGeneration) {
+        _probeWorkerRunning = false;
       }
     }
   }
 
   /// 记录探测结果：写 UI 状态、进入服务层 TTL 缓存，并触发节流重排
   void _recordLineStatus(String url, int status, int latencyMs) {
-    if (_probeCancelled) return;
     lineStatus[url] = status;
     IptvService.instance.cacheLineStatus(url, status, latencyMs: latencyMs);
     _dirtyProbeUrls.add(url);
@@ -256,9 +311,14 @@ class IptvChannelsController extends BaseController {
         _ => 2,
       };
 
-  /// 中止进行中的线路探测
+  /// 中止进行中的线路探测并清空待测队列
   void _cancelLineStatusCheck() {
-    _probeCancelled = true;
+    _probeGeneration++;
+    _probeQueue.clear();
+    _probeRequested.clear();
+    _probeScheduledChannels.clear();
+    _probeWorkerRunning = false;
+    _probeStartedCount = 0;
     _probeDio?.close();
     _probeDio = null;
   }
