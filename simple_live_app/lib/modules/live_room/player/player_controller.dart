@@ -1143,11 +1143,13 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
 
   Future<void> _setMobileSessionVolume(double value) async {
     if (value > PlayerVolumePolicy.baseVolume) {
-      // 增益段：只调播放器软件增益，系统音量保持不变。
+      // 增益段：播放器软件增益承担输出，系统音量固定满格，
+      // 保证从增益段回到 100% 时输出连续、不会突然变大声。
       mutedState.value = false;
       _volumeBeforeMute = value;
       effectiveVolume.value = value;
       await player.setVolume(value);
+      await _setMobileSystemVolume(1.0);
       return;
     }
     // 基础段：系统音量负责实际输出，播放器保持满格（0 = 静音）。
@@ -1155,8 +1157,14 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     _volumeBeforeMute = value;
     effectiveVolume.value = value;
     await player.setVolume(value <= 0 ? 0 : PlayerVolumePolicy.baseVolume);
+    await _setMobileSystemVolume(
+      PlayerVolumePolicy.mobileSystemVolume(value),
+    );
+  }
+
+  Future<void> _setMobileSystemVolume(double volume) async {
     try {
-      await VolumeController.instance.setVolume(value / 100);
+      await VolumeController.instance.setVolume(volume);
     } catch (e, stackTrace) {
       Log.e("设置系统音量失败: $e", stackTrace);
     }
@@ -2851,6 +2859,13 @@ class PlayerController extends BaseController
       effectiveVolume.value = resolvedVolume;
     }
     await player.setVolume(resolvedVolume);
+    // 恢复持久化的增益音量（或播放中重新起播）时同样把系统音量固定满格，
+    // 避免之后拖回 100% 时系统音量才突然拉满造成音量跳变。
+    if (mobile && resolvedVolume > PlayerVolumePolicy.baseVolume) {
+      await _setMobileSystemVolume(
+        PlayerVolumePolicy.mobileSystemVolume(resolvedVolume),
+      );
+    }
   }
 
   // Fix Issue #57 & #97: 处理异常的视频尺寸（Surface失效）。

@@ -32,4 +32,21 @@ class PlayerVolumePolicy {
     }
     return value;
   }
+
+  /// 移动端需要写入系统音量的目标值（0.0-1.0）。
+  ///
+  /// 基础段（≤100）由系统音量承担实际输出，等于 volume / 100；
+  /// 增益段（>100）由播放器软件增益承担，系统音量必须固定满格，
+  /// 否则从增益段拖回 100% 时系统音量突然跳到满格，会听成“回到 100 反而更大声”。
+  static double mobileSystemVolume(
+    double volume, {
+    bool boostEnabled = true,
+  }) {
+    final limit = boostEnabled ? maxVolume : baseVolume;
+    final value = volume.clamp(0.0, limit).toDouble();
+    if (value > baseVolume) {
+      return 1.0;
+    }
+    return (value / baseVolume).clamp(0.0, 1.0).toDouble();
+  }
 }
