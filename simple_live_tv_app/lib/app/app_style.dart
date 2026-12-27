@@ -28,6 +28,22 @@ class AppStyle {
       fillColor: WidgetStateProperty.all(AppColors.lightColorScheme.primary),
     ),
     fontFamily: Platform.isWindows ? 'Microsoft YaHei' : null,
+    // 优先无衬线中文回退，避免生僻字落到衬线体（Skia 回退到 NotoSerifCJK）
+    fontFamilyFallback: Platform.isWindows
+        ? const [
+            'Microsoft YaHei UI',
+            'SimHei',
+            'Segoe UI Emoji',
+            'Segoe UI Symbol',
+          ]
+        : Platform.isAndroid
+            ? const [
+                'Noto Sans CJK SC',
+                'Noto Sans SC',
+                'Source Han Sans SC',
+                'sans-serif',
+              ]
+            : null,
   );
 
   static SizedBox get vGap4 => SizedBox(

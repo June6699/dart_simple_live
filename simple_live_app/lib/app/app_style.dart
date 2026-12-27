@@ -19,22 +19,48 @@ class AppColors {
 }
 
 class AppStyle {
-  /// 获取平台字体
+  /// 获取平台字体：Windows 固定微软雅黑，其余平台交给系统默认字族。
+  /// Android 不再强制 Roboto：Roboto 不含中文，中文完全依赖系统回退，
+  /// 生僻字还会触发 Skia 回退到衬线体（NotoSerifCJK），导致整行突然变字体
   static String? getPlatformFont() {
     if (Platform.isWindows) {
       return "Microsoft YaHei";
-    } else if (Platform.isAndroid) {
-      // Android 使用 Roboto 字体，支持中文显示
-      // 三星等设备可能需要明确指定
-      return "Roboto";
     }
-    return null; // iOS 使用系统默认
+    return null;
   }
+
+  /// 平台字体回退链：优先无衬线中文字体，避免生僻字/符号落到衬线体或彩色 emoji 字体
+  static List<String>? getPlatformFontFallback() {
+    if (Platform.isAndroid) {
+      return const [
+        "Noto Sans CJK SC",
+        "Noto Sans SC",
+        "Source Han Sans SC",
+        "MiSans",
+        "HarmonyOS Sans SC",
+        "sans-serif",
+      ];
+    }
+    if (Platform.isWindows) {
+      return const [
+        "Microsoft YaHei UI",
+        "SimHei",
+        "Segoe UI Emoji",
+        "Segoe UI Symbol",
+      ];
+    }
+    return null;
+  }
+
+  /// 弹幕等自绘文本字体：各端保持与主界面一致，Android 交给系统字体而不是强制 Roboto
+  static String? getDanmuFontFamily() =>
+      Platform.isWindows ? "Microsoft YaHei" : null;
 
   static ThemeData lightTheme = ThemeData(
     colorScheme: AppColors.lightColorScheme,
     useMaterial3: true,
     fontFamily: getPlatformFont(),
+    fontFamilyFallback: getPlatformFontFallback(),
     visualDensity: VisualDensity.standard,
     appBarTheme: AppBarTheme(
       //elevation: 0,
@@ -76,9 +102,11 @@ class AppStyle {
     visualDensity: VisualDensity.standard,
     textTheme: ThemeData.dark().textTheme.apply(
           fontFamily: getPlatformFont(),
+          fontFamilyFallback: getPlatformFontFallback(),
         ),
     primaryTextTheme: ThemeData().textTheme.apply(
           fontFamily: getPlatformFont(),
+          fontFamilyFallback: getPlatformFontFallback(),
         ),
     appBarTheme: AppBarTheme(
       //elevation: 0,

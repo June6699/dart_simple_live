@@ -433,9 +433,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   createdController: controller.initDanmakuController,
                   option: DanmakuOption(
                     fontSize: fontSize,
-                    fontFamily: Platform.isWindows
-                        ? "Microsoft YaHei"
-                        : (Platform.isAndroid ? "Roboto" : null),
+                    fontFamily: AppStyle.getDanmuFontFamily(),
                     area: area,
                     lineHeight: 1.2,
                     duration: settings.danmuSpeed.value.toInt(),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/desktop_startup_args.dart';
 import 'package:simple_live_app/app/event_bus.dart';
@@ -935,9 +936,7 @@ class AppSettingsController extends GetxController {
         style: TextStyle(
           fontSize: fontSize ?? danmuSize.value,
           fontWeight: fontWeight ?? _danmuFontWeightValue,
-          fontFamily: Platform.isWindows
-              ? "Microsoft YaHei"
-              : (Platform.isAndroid ? "Roboto" : null),
+          fontFamily: AppStyle.getDanmuFontFamily(),
           foreground: Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = strokeWidth ?? danmuStrokeWidth.value
