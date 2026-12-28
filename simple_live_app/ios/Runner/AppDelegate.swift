@@ -6,6 +6,7 @@ import AVFoundation
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var audioChannel: FlutterMethodChannel?
+  private var batteryChannel: FlutterMethodChannel?
   private var backgroundTasks: [Int: UIBackgroundTaskIdentifier] = [:]
   private var nextBackgroundTaskId = 1
 
@@ -54,6 +55,32 @@ import AVFoundation
         }
       }
       audioChannel = audio
+
+      let battery = FlutterMethodChannel(
+        name: "simple_live/device_battery",
+        binaryMessenger: controller.binaryMessenger
+      )
+      battery.setMethodCallHandler { call, result in
+        if call.method == "getBatteryStatus" {
+          let device = UIDevice.current
+          if !device.isBatteryMonitoringEnabled {
+            device.isBatteryMonitoringEnabled = true
+          }
+          let level = device.batteryLevel
+          if level < 0 {
+            result(nil)
+            return
+          }
+          let state = device.batteryState
+          result([
+            "level": Int((level * 100).rounded()),
+            "charging": state == .charging || state == .full,
+          ])
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
+      }
+      batteryChannel = battery
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

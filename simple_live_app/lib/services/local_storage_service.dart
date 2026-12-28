@@ -221,6 +221,8 @@ class LocalStorageService extends GetxService {
   static const String kPlayerClockEnable = "PlayerClockEnable"; // 旧版开关，仅用于迁移
   static const String kPlayerClockDisplayMode = "PlayerClockDisplayMode";
   static const String kPlayerClockPosition = "PlayerClockPosition";
+  static const String kPlayerBatteryDisplayMode = "PlayerBatteryDisplayMode";
+  static const String kPlayerBatteryPosition = "PlayerBatteryPosition";
 
   // 自定义分区列表（JSON）
   static const String kCustomCategories = "CustomCategories";

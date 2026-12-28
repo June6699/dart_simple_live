@@ -239,6 +239,18 @@ class AppSettingsController extends GetxController {
         kPlayerStatusPositionTopRight,
       ),
     );
+    playerBatteryDisplayMode.value = _normalizePlayerStatusDisplayMode(
+      LocalStorageService.instance.getValue(
+        LocalStorageService.kPlayerBatteryDisplayMode,
+        kPlayerStatusDisplayOff,
+      ),
+    );
+    playerBatteryPosition.value = _normalizePlayerStatusPosition(
+      LocalStorageService.instance.getValue(
+        LocalStorageService.kPlayerBatteryPosition,
+        kPlayerStatusPositionTopRight,
+      ),
+    );
     liveEventFlowEnable.value = LocalStorageService.instance.getValue(
       LocalStorageService.kLiveEventFlowEnable,
       false,
@@ -1437,6 +1449,22 @@ class AppSettingsController extends GetxController {
       kPlayerStatusDisplayWithControls,
     ];
     return valid.contains(e) ? e : kPlayerStatusDisplayOff;
+  }
+
+  var playerBatteryDisplayMode = kPlayerStatusDisplayOff.obs;
+  void setPlayerBatteryDisplayMode(int e) {
+    final mode = _normalizePlayerStatusDisplayMode(e);
+    playerBatteryDisplayMode.value = mode;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kPlayerBatteryDisplayMode, mode);
+  }
+
+  var playerBatteryPosition = kPlayerStatusPositionTopRight.obs;
+  void setPlayerBatteryPosition(int e) {
+    final position = _normalizePlayerStatusPosition(e);
+    playerBatteryPosition.value = position;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kPlayerBatteryPosition, position);
   }
 
   var danmuShieldEnable = true.obs;
