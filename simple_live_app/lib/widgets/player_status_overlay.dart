@@ -12,6 +12,9 @@ class PlayerStatusOverlay extends StatefulWidget {
   /// 胶囊高度，供 SuperChat 等相邻浮层计算避让距离
   static const double pillHeight = 28;
 
+  /// 控制栏高度占位：控制栏显示时状态胶囊向内容区缩进的距离
+  static const double controlBarInset = 48;
+
   /// 安全区边距（避开刘海、桌面任务栏等），与全屏控制栏同源
   final EdgeInsets safeArea;
 
@@ -204,23 +207,31 @@ class _PlayerStatusOverlayState extends State<PlayerStatusOverlay>
 
   EdgeInsets _positionPadding(int position) {
     final safe = widget.safeArea;
+    final controlsInset =
+        widget.controlsVisible ? PlayerStatusOverlay.controlBarInset : 0.0;
     switch (position) {
       case AppSettingsController.kPlayerStatusPositionTopLeft:
-        return EdgeInsets.only(top: safe.top + 12, left: safe.left + 12);
+        return EdgeInsets.only(
+          top: safe.top + 12 + controlsInset,
+          left: safe.left + 12,
+        );
       case AppSettingsController.kPlayerStatusPositionTopCenter:
-        return EdgeInsets.only(top: safe.top + 12);
+        return EdgeInsets.only(top: safe.top + 12 + controlsInset);
       case AppSettingsController.kPlayerStatusPositionBottomLeft:
         return EdgeInsets.only(
-          bottom: safe.bottom + 12,
+          bottom: safe.bottom + 12 + controlsInset,
           left: safe.left + 12,
         );
       case AppSettingsController.kPlayerStatusPositionBottomRight:
         return EdgeInsets.only(
-          bottom: safe.bottom + 12,
+          bottom: safe.bottom + 12 + controlsInset,
           right: safe.right + 12,
         );
       default:
-        return EdgeInsets.only(top: safe.top + 12, right: safe.right + 12);
+        return EdgeInsets.only(
+          top: safe.top + 12 + controlsInset,
+          right: safe.right + 12,
+        );
     }
   }
 
@@ -310,8 +321,9 @@ class _PlayerStatusOverlayState extends State<PlayerStatusOverlay>
                   Align(
                     key: ValueKey(entry.key),
                     alignment: _alignment(entry.key),
-                    child: Padding(
+                    child: AnimatedPadding(
                       padding: _positionPadding(entry.key),
+                      duration: const Duration(milliseconds: 200),
                       child: _buildPill(entry.value),
                     ),
                   ),
