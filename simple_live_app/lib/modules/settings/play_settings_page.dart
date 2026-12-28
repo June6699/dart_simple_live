@@ -453,11 +453,11 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
               ],
             ),
           ),
-          // 全屏四角时钟
+          // 全屏时钟与电量
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
             child: Text(
-              "四角时钟",
+              "全屏时钟",
               style: Get.textTheme.titleSmall,
             ),
           ),
@@ -465,11 +465,16 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
             child: Column(
               children: [
                 Obx(
-                  () => SettingsSwitch(
-                    title: "全屏四角时钟",
-                    subtitle: "在全屏直播画面角落常驻显示当前时间，不随控制栏隐藏",
-                    value: controller.playerClockEnable.value,
-                    onChanged: controller.setPlayerClockEnable,
+                  () => SettingsMenu<int>(
+                    title: "时钟显示方式",
+                    subtitle: "“呼出控制栏时显示”仅在点击屏幕呼出控制栏时显示，控制栏隐藏后同步隐藏",
+                    value: controller.playerClockDisplayMode.value,
+                    valueMap: const {
+                      0: "关闭",
+                      1: "一直显示",
+                      2: "呼出控制栏时显示",
+                    },
+                    onChanged: controller.setPlayerClockDisplayMode,
                   ),
                 ),
                 AppStyle.divider,

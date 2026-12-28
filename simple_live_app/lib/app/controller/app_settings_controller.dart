@@ -221,8 +221,18 @@ class AppSettingsController extends GetxController {
         .getValue(LocalStorageService.kPipKeepBackgroundVideo, true);
     superChatScrollInFullscreen.value = LocalStorageService.instance
         .getValue(LocalStorageService.kSuperChatScrollInFullscreen, false);
-    playerClockEnable.value = LocalStorageService.instance
-        .getValue(LocalStorageService.kPlayerClockEnable, false);
+    final storedClockDisplayMode = LocalStorageService.instance.settingsBox
+        .get(LocalStorageService.kPlayerClockDisplayMode);
+    if (storedClockDisplayMode is int) {
+      playerClockDisplayMode.value =
+          _normalizePlayerStatusDisplayMode(storedClockDisplayMode);
+    } else {
+      final legacyClockEnable = LocalStorageService.instance
+          .getValue(LocalStorageService.kPlayerClockEnable, false);
+      playerClockDisplayMode.value = legacyClockEnable
+          ? kPlayerStatusDisplayAlways
+          : kPlayerStatusDisplayOff;
+    }
     playerClockPosition.value = _normalizePlayerStatusPosition(
       LocalStorageService.instance.getValue(
         LocalStorageService.kPlayerClockPosition,
@@ -1388,11 +1398,17 @@ class AppSettingsController extends GetxController {
   static const int kPlayerStatusPositionBottomRight = 3;
   static const int kPlayerStatusPositionTopCenter = 4;
 
-  var playerClockEnable = false.obs;
-  void setPlayerClockEnable(bool e) {
-    playerClockEnable.value = e;
+  // 全屏状态显示方式：0关闭 1一直显示 2仅呼出控制栏时显示
+  static const int kPlayerStatusDisplayOff = 0;
+  static const int kPlayerStatusDisplayAlways = 1;
+  static const int kPlayerStatusDisplayWithControls = 2;
+
+  var playerClockDisplayMode = kPlayerStatusDisplayOff.obs;
+  void setPlayerClockDisplayMode(int e) {
+    final mode = _normalizePlayerStatusDisplayMode(e);
+    playerClockDisplayMode.value = mode;
     LocalStorageService.instance
-        .setValue(LocalStorageService.kPlayerClockEnable, e);
+        .setValue(LocalStorageService.kPlayerClockDisplayMode, mode);
   }
 
   var playerClockPosition = kPlayerStatusPositionTopRight.obs;
@@ -1412,6 +1428,15 @@ class AppSettingsController extends GetxController {
       kPlayerStatusPositionTopCenter,
     ];
     return valid.contains(e) ? e : kPlayerStatusPositionTopRight;
+  }
+
+  static int _normalizePlayerStatusDisplayMode(int e) {
+    const valid = [
+      kPlayerStatusDisplayOff,
+      kPlayerStatusDisplayAlways,
+      kPlayerStatusDisplayWithControls,
+    ];
+    return valid.contains(e) ? e : kPlayerStatusDisplayOff;
   }
 
   var danmuShieldEnable = true.obs;

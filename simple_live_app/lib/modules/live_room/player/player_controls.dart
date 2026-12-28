@@ -60,8 +60,12 @@ Widget buildFullControls(
       children: [
         const SizedBox.expand(),
         buildDanmuView(videoState, controller),
-        CornerClock(
-          safeArea: padding,
+        Obx(
+          () => CornerClock(
+            safeArea: padding,
+            controlsVisible: controller.showControlsState.value &&
+                !controller.lockControlsState.value,
+          ),
         ),
         _buildPlayerSuperChatOverlay(controller),
         _buildBufferingIndicator(videoState),

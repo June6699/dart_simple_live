@@ -4,14 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 
-/// 全屏直播间四角时钟
-/// 常驻显示在画面角落，不随控制栏显隐消失；开关关闭时隐藏，仅在挂载于全屏层时运行。
+/// 全屏状态悬浮层（当前仅时钟）
+/// 显示在画面角落或顶部中间，不随控制栏显隐消失；挂载于全屏层。
 class CornerClock extends StatefulWidget {
   /// 安全区边距（避开刘海、桌面任务栏等），与全屏控制栏同源
   final EdgeInsets safeArea;
 
+  /// 控制栏是否处于显示状态（未锁定），用于“呼出控制栏时显示”模式
+  final bool controlsVisible;
+
   const CornerClock({
     required this.safeArea,
+    required this.controlsVisible,
     Key? key,
   }) : super(key: key);
 
@@ -43,7 +47,8 @@ class _CornerClockState extends State<CornerClock> {
       return;
     }
     // 关闭时不刷新
-    if (!AppSettingsController.instance.playerClockEnable.value) {
+    if (AppSettingsController.instance.playerClockDisplayMode.value ==
+        AppSettingsController.kPlayerStatusDisplayOff) {
       return;
     }
     final now = DateTime.now();
@@ -79,7 +84,12 @@ class _CornerClockState extends State<CornerClock> {
     final settings = AppSettingsController.instance;
     return Obx(
       () {
-        if (!settings.playerClockEnable.value) {
+        final mode = settings.playerClockDisplayMode.value;
+        if (mode == AppSettingsController.kPlayerStatusDisplayOff) {
+          return const SizedBox.shrink();
+        }
+        if (mode == AppSettingsController.kPlayerStatusDisplayWithControls &&
+            !widget.controlsVisible) {
           return const SizedBox.shrink();
         }
         return IgnorePointer(

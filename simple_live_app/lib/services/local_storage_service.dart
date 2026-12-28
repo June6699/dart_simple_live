@@ -217,8 +217,9 @@ class LocalStorageService extends GetxService {
   static const String kSuperChatScrollInFullscreen =
       "SuperChatScrollInFullscreen";
 
-  // 全屏四角时钟
-  static const String kPlayerClockEnable = "PlayerClockEnable";
+  // 全屏时钟与电量
+  static const String kPlayerClockEnable = "PlayerClockEnable"; // 旧版开关，仅用于迁移
+  static const String kPlayerClockDisplayMode = "PlayerClockDisplayMode";
   static const String kPlayerClockPosition = "PlayerClockPosition";
 
   // 自定义分区列表（JSON）
