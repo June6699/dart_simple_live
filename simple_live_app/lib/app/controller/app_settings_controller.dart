@@ -223,10 +223,10 @@ class AppSettingsController extends GetxController {
         .getValue(LocalStorageService.kSuperChatScrollInFullscreen, false);
     playerClockEnable.value = LocalStorageService.instance
         .getValue(LocalStorageService.kPlayerClockEnable, false);
-    playerClockPosition.value = _normalizePlayerClockPosition(
+    playerClockPosition.value = _normalizePlayerStatusPosition(
       LocalStorageService.instance.getValue(
         LocalStorageService.kPlayerClockPosition,
-        1,
+        kPlayerStatusPositionTopRight,
       ),
     );
     liveEventFlowEnable.value = LocalStorageService.instance.getValue(
@@ -1381,11 +1381,12 @@ class AppSettingsController extends GetxController {
         .setValue(LocalStorageService.kSuperChatScrollInFullscreen, e);
   }
 
-  // 全屏四角时钟：0左上 1右上 2左下 3右下
-  static const int kPlayerClockPositionTopLeft = 0;
-  static const int kPlayerClockPositionTopRight = 1;
-  static const int kPlayerClockPositionBottomLeft = 2;
-  static const int kPlayerClockPositionBottomRight = 3;
+  // 全屏状态显示位置：0左上 1右上 2左下 3右下 4中上
+  static const int kPlayerStatusPositionTopLeft = 0;
+  static const int kPlayerStatusPositionTopRight = 1;
+  static const int kPlayerStatusPositionBottomLeft = 2;
+  static const int kPlayerStatusPositionBottomRight = 3;
+  static const int kPlayerStatusPositionTopCenter = 4;
 
   var playerClockEnable = false.obs;
   void setPlayerClockEnable(bool e) {
@@ -1394,21 +1395,23 @@ class AppSettingsController extends GetxController {
         .setValue(LocalStorageService.kPlayerClockEnable, e);
   }
 
-  var playerClockPosition = kPlayerClockPositionTopRight.obs;
+  var playerClockPosition = kPlayerStatusPositionTopRight.obs;
   void setPlayerClockPosition(int e) {
-    playerClockPosition.value = _normalizePlayerClockPosition(e);
+    final position = _normalizePlayerStatusPosition(e);
+    playerClockPosition.value = position;
     LocalStorageService.instance
-        .setValue(LocalStorageService.kPlayerClockPosition, e);
+        .setValue(LocalStorageService.kPlayerClockPosition, position);
   }
 
-  static int _normalizePlayerClockPosition(int e) {
+  static int _normalizePlayerStatusPosition(int e) {
     const valid = [
-      kPlayerClockPositionTopLeft,
-      kPlayerClockPositionTopRight,
-      kPlayerClockPositionBottomLeft,
-      kPlayerClockPositionBottomRight,
+      kPlayerStatusPositionTopLeft,
+      kPlayerStatusPositionTopRight,
+      kPlayerStatusPositionBottomLeft,
+      kPlayerStatusPositionBottomRight,
+      kPlayerStatusPositionTopCenter,
     ];
-    return valid.contains(e) ? e : kPlayerClockPositionTopRight;
+    return valid.contains(e) ? e : kPlayerStatusPositionTopRight;
   }
 
   var danmuShieldEnable = true.obs;

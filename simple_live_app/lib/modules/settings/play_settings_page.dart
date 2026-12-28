@@ -479,6 +479,7 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     value: controller.playerClockPosition.value,
                     valueMap: const {
                       0: "左上角",
+                      4: "中上",
                       1: "右上角",
                       2: "左下角",
                       3: "右下角",

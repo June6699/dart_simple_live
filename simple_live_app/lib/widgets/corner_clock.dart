@@ -61,11 +61,13 @@ class _CornerClockState extends State<CornerClock> {
 
   Alignment _alignment(int position) {
     switch (position) {
-      case AppSettingsController.kPlayerClockPositionTopLeft:
+      case AppSettingsController.kPlayerStatusPositionTopLeft:
         return Alignment.topLeft;
-      case AppSettingsController.kPlayerClockPositionBottomLeft:
+      case AppSettingsController.kPlayerStatusPositionTopCenter:
+        return Alignment.topCenter;
+      case AppSettingsController.kPlayerStatusPositionBottomLeft:
         return Alignment.bottomLeft;
-      case AppSettingsController.kPlayerClockPositionBottomRight:
+      case AppSettingsController.kPlayerStatusPositionBottomRight:
         return Alignment.bottomRight;
       default:
         return Alignment.topRight;
