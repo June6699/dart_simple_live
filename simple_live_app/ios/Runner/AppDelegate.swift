@@ -72,10 +72,11 @@ import AVFoundation
             return
           }
           let state = device.batteryState
-          result([
+          let payload: [String: Any] = [
             "level": Int((level * 100).rounded()),
             "charging": state == .charging || state == .full,
-          ])
+          ]
+          result(payload)
         } else {
           result(FlutterMethodNotImplemented)
         }
