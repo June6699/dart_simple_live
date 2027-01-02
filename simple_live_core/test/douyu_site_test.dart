@@ -64,4 +64,33 @@ void main() {
       },
     );
   });
+
+  group('DouyuSite 取流接口错误', () {
+    test('504 等临时网关错误会进行一次有限重试', () {
+      expect(
+        DouyuSite.isTransientPlayRequestError(CoreError('', statusCode: 504)),
+        isTrue,
+      );
+      expect(
+        DouyuSite.isTransientPlayRequestError(CoreError('发送POST请求失败')),
+        isTrue,
+      );
+      expect(
+        DouyuSite.isTransientPlayRequestError(CoreError('', statusCode: 404)),
+        isFalse,
+      );
+      expect(
+        DouyuSite.isTransientPlayRequestError(Exception('other')),
+        isFalse,
+      );
+    });
+
+    test('504 文案明确提示直播平台服务器响应超时', () {
+      expect(CoreError('', statusCode: 504).toString(), contains('504'));
+      expect(
+        CoreError('', statusCode: 504).toString(),
+        isNot(contains('连接服务器失败')),
+      );
+    });
+  });
 }

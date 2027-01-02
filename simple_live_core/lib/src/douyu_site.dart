@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:simple_live_core/src/common/core_error.dart';
+import 'package:simple_live_core/src/common/core_log.dart';
 import 'package:simple_live_core/src/common/douyu_passport.dart';
 import 'package:simple_live_core/src/common/platform_identity.dart';
 import 'package:simple_live_core/src/danmaku/douyu_danmaku.dart';
@@ -203,11 +204,10 @@ class DouyuSite implements LiveSite {
     var data = await _getFreshPlayArgs(detail.roomId, fallback: detail.data);
     data += "&cdn=&rate=-1&ver=Douyu_223061205&iar=1&ive=1&hevc=0&fa=0";
     List<LivePlayQuality> qualities = [];
-    var result = await HttpClient.instance.postJson(
+    var result = await _postH5Play(
       "https://www.douyu.com/lapi/live/getH5Play/${detail.roomId}",
       data: data,
       header: _requestHeaders,
-      formUrlEncoded: true,
     );
     final errorCode = result is Map ? result["error"] : null;
     final payload = result is Map ? result["data"] : null;
@@ -282,11 +282,10 @@ class DouyuSite implements LiveSite {
     String cdn,
   ) async {
     args += "&cdn=$cdn&rate=$rate";
-    var result = await HttpClient.instance.postJson(
+    var result = await _postH5Play(
       "https://www.douyu.com/lapi/live/getH5Play/$roomId",
       data: args,
       header: {..._requestHeaders, 'referer': 'https://www.douyu.com/$roomId'},
-      formUrlEncoded: true,
     );
 
     final errorCode = result is Map ? result["error"] : null;
@@ -298,6 +297,43 @@ class DouyuSite implements LiveSite {
       throw CoreError("斗鱼返回了无效的播放地址");
     }
     return "${data["rtmp_url"]}/${HtmlUnescape().convert(data["rtmp_live"].toString())}";
+  }
+
+  /// 斗鱼取流接口偶发网关超时(502/503/504)或网络超时，只补试一次，
+  /// 避免风控/服务异常时放大请求量；4xx 等业务错误不重试。
+  static bool isTransientPlayRequestError(Object error) {
+    if (error is! CoreError) {
+      return false;
+    }
+    return error.statusCode == 0 ||
+        error.statusCode == 502 ||
+        error.statusCode == 503 ||
+        error.statusCode == 504;
+  }
+
+  Future<dynamic> _postH5Play(
+    String url, {
+    required String data,
+    required Map<String, String> header,
+  }) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await HttpClient.instance.postJson(
+          url,
+          data: data,
+          header: header,
+          formUrlEncoded: true,
+        );
+      } catch (e) {
+        if (attempt == 0 && isTransientPlayRequestError(e)) {
+          CoreLog.w("斗鱼取流接口请求失败（$e），600ms 后重试一次：$url");
+          await Future.delayed(const Duration(milliseconds: 600));
+          continue;
+        }
+        rethrow;
+      }
+    }
+    throw CoreError("斗鱼取流接口请求失败");
   }
 
   Future<String> _getFreshPlayArgs(String roomId, {Object? fallback}) async {
@@ -395,8 +431,9 @@ class DouyuSite implements LiveSite {
       roomInfo["cid2"],
       roomInfo["category_id"],
     ], treatZeroAsEmpty: true);
-    final categoryParentId =
-        rawParentId != null && rawParentId != categoryId ? rawParentId : null;
+    final categoryParentId = rawParentId != null && rawParentId != categoryId
+        ? rawParentId
+        : null;
     final categoryParentName = categoryParentId == null
         ? null
         : _firstNonEmpty([
@@ -467,8 +504,7 @@ class DouyuSite implements LiveSite {
       queryParameters: {"kw": keyword, "page": page, "pageSize": 20},
       header: {
         ..._requestHeaders,
-        'User-Agent':
-            PlatformIdentity.douyuSearchUserAgent,
+        'User-Agent': PlatformIdentity.douyuSearchUserAgent,
         'referer': 'https://www.douyu.com/search/',
       },
     );
@@ -538,8 +574,7 @@ class DouyuSite implements LiveSite {
       },
       header: {
         ..._requestHeaders,
-        'User-Agent':
-            PlatformIdentity.douyuSearchUserAgent,
+        'User-Agent': PlatformIdentity.douyuSearchUserAgent,
         'referer': 'https://www.douyu.com/search/',
       },
     );

@@ -34,6 +34,8 @@ class HttpError extends Error {
         return "服务器出现错误(502)";
       case 503:
         return "服务器出现错误(503)";
+      case 504:
+        return "直播平台服务器响应超时(504)，请稍后重试";
       default:
         return "连接服务器失败，请稍后再试($statusCode)";
     }
