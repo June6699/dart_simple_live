@@ -357,6 +357,90 @@ void main() {
     expect(service.contains(Constant.kKuaishou, '22814'), isTrue);
   });
 
+  test('ProfileBackupService keeps device-local player settings on import',
+      () async {
+    final box = LocalStorageService.instance.settingsBox;
+    await box.putAll({
+      LocalStorageService.kPlayerVolume: 100.0,
+      LocalStorageService.kVolumeBoostEnable: false,
+      LocalStorageService.kHardwareDecode: true,
+      LocalStorageService.kVideoRenderingAcceleration: true,
+      LocalStorageService.kPlayerCompatMode: false,
+      LocalStorageService.kPlayerBufferSize: 32,
+      LocalStorageService.kMpvProfile: 'balanced',
+      LocalStorageService.kMpvAdvancedOptions: 'video-sync=audio',
+      LocalStorageService.kCustomPlayerOutput: false,
+      LocalStorageService.kVideoOutputDriver: 'gpu',
+      LocalStorageService.kVideoHardwareDecoder: 'auto-safe',
+      LocalStorageService.kWindowsGpuPreference: 0,
+      LocalStorageService.kAudioOutputDriver: 'wasapi',
+      LocalStorageService.kImportedMpvConfPath: '',
+      LocalStorageService.kThemeMode: 2,
+      LocalStorageService.kDanmuSize: 30.0,
+    });
+
+    final exported = ProfileBackupService.instance.exportProfileMap();
+    final exportedSettings = exported['settings'] as Map<String, dynamic>;
+    for (final key in ProfileBackupService.deviceLocalSettings) {
+      expect(exportedSettings.containsKey(key), isFalse, reason: key);
+    }
+    expect(exportedSettings[LocalStorageService.kThemeMode], 2);
+    expect(exportedSettings[LocalStorageService.kDanmuSize], 30.0);
+
+    final summary = await ProfileBackupService.instance.importProfileJson(
+      jsonEncode({
+        'schema': ProfileBackupService.schema,
+        'schemaVersion': 5,
+        'settings': {
+          LocalStorageService.kPlayerVolume: 20.0,
+          LocalStorageService.kVolumeBoostEnable: true,
+          LocalStorageService.kHardwareDecode: false,
+          LocalStorageService.kVideoRenderingAcceleration: false,
+          LocalStorageService.kPlayerCompatMode: true,
+          LocalStorageService.kPlayerBufferSize: 64,
+          LocalStorageService.kMpvProfile: 'quality',
+          LocalStorageService.kMpvAdvancedOptions: 'hwdec=no',
+          LocalStorageService.kCustomPlayerOutput: true,
+          LocalStorageService.kVideoOutputDriver: 'mediacodec_embed',
+          LocalStorageService.kVideoHardwareDecoder: 'no',
+          LocalStorageService.kWindowsGpuPreference: 1,
+          LocalStorageService.kAudioOutputDriver: 'aaudio',
+          LocalStorageService.kImportedMpvConfPath: '/tmp/other.conf',
+          LocalStorageService.kThemeMode: 1,
+          LocalStorageService.kDanmuSize: 42.0,
+        },
+      }),
+      overwrite: true,
+      options: const ProfileImportOptions(
+        settings: true,
+        shields: false,
+        shieldPresets: false,
+        follows: false,
+        histories: false,
+        customCategories: false,
+      ),
+    );
+
+    expect(summary.settings, 2);
+    expect(box.get(LocalStorageService.kPlayerVolume), 100.0);
+    expect(box.get(LocalStorageService.kVolumeBoostEnable), false);
+    expect(box.get(LocalStorageService.kHardwareDecode), true);
+    expect(box.get(LocalStorageService.kVideoRenderingAcceleration), true);
+    expect(box.get(LocalStorageService.kPlayerCompatMode), false);
+    expect(box.get(LocalStorageService.kPlayerBufferSize), 32);
+    expect(box.get(LocalStorageService.kMpvProfile), 'balanced');
+    expect(
+        box.get(LocalStorageService.kMpvAdvancedOptions), 'video-sync=audio');
+    expect(box.get(LocalStorageService.kCustomPlayerOutput), false);
+    expect(box.get(LocalStorageService.kVideoOutputDriver), 'gpu');
+    expect(box.get(LocalStorageService.kVideoHardwareDecoder), 'auto-safe');
+    expect(box.get(LocalStorageService.kWindowsGpuPreference), 0);
+    expect(box.get(LocalStorageService.kAudioOutputDriver), 'wasapi');
+    expect(box.get(LocalStorageService.kImportedMpvConfPath), '');
+    expect(box.get(LocalStorageService.kThemeMode), 1);
+    expect(box.get(LocalStorageService.kDanmuSize), 42.0);
+  });
+
   testWidgets(
       'WebDAV page exposes sync options and defaults custom category sync to true',
       (tester) async {

@@ -44,25 +44,6 @@ class ProfileBackupService extends GetxService {
     LocalStorageService.kHuyaCookieExpiresAt,
   };
 
-  static const Set<String> _excludedSettings = {
-    LocalStorageService.kFirstRun,
-    LocalStorageService.kLastLiveRoom,
-    LocalStorageService.kLastLiveRoomResumePending,
-    LocalStorageService.kWebDAVUri,
-    LocalStorageService.kWebDAVUser,
-    LocalStorageService.kWebDAVPassword,
-    LocalStorageService.kWebDAVLastUploadTime,
-    LocalStorageService.kWebDAVLastRecoverTime,
-    // 斗鱼匿名设备号是本设备身份，不随配置包/备份/恢复迁移：
-    // 每台设备保持独立 did，避免多设备共用同一"设备"触发风控
-    LocalStorageService.kDouyuDeviceId,
-    LocalStorageService.kMobileTopExtraInset,
-    LocalStorageService.kMobileBottomExtraInset,
-    // 自定义分区由 customCategories 字段单独导出，支持按开关与合并策略同步
-    LocalStorageService.kCustomCategories,
-    ..._accountCookieSettings,
-  };
-
   /// 只随本机、绝不随任何备份/同步通道迁移的键。
   /// WebDAV zip 等全量 settings 通道也必须过滤这些键（_excludedSettings
   /// 里还包含 WebDAV 凭据等允许随该通道迁移的键，不能混用）。
@@ -72,7 +53,42 @@ class ProfileBackupService extends GetxService {
     LocalStorageService.kPlayerFullscreenOrientation,
     LocalStorageService.kMobileTopExtraInset,
     LocalStorageService.kMobileBottomExtraInset,
+    // 播放器音量、解码、渲染和兼容模式依设备/平台而异：
+    // 手机端 PlayerVolume 表示系统音量，TV/桌面端表示播放器音量，不能互相同步。
+    LocalStorageService.kPlayerVolume,
+    LocalStorageService.kVolumeBoostEnable,
+    LocalStorageService.kHardwareDecode,
+    LocalStorageService.kVideoRenderingAcceleration,
+    LocalStorageService.kPlayerCompatMode,
+    LocalStorageService.kPlayerBufferSize,
+    LocalStorageService.kMpvProfile,
+    LocalStorageService.kMpvAdvancedOptions,
+    LocalStorageService.kCustomPlayerOutput,
+    LocalStorageService.kVideoOutputDriver,
+    LocalStorageService.kVideoHardwareDecoder,
+    LocalStorageService.kWindowsGpuPreference,
+    LocalStorageService.kAudioOutputDriver,
+    LocalStorageService.kImportedMpvConfPath,
   };
+
+  static const Set<String> _excludedSettings = {
+    LocalStorageService.kFirstRun,
+    LocalStorageService.kLastLiveRoom,
+    LocalStorageService.kLastLiveRoomResumePending,
+    LocalStorageService.kWebDAVUri,
+    LocalStorageService.kWebDAVUser,
+    LocalStorageService.kWebDAVPassword,
+    LocalStorageService.kWebDAVLastUploadTime,
+    LocalStorageService.kWebDAVLastRecoverTime,
+    // 自定义分区由 customCategories 字段单独导出，支持按开关与合并策略同步
+    LocalStorageService.kCustomCategories,
+    ...deviceLocalSettings,
+    ..._accountCookieSettings,
+  };
+
+  static bool isExcludedSetting(String key) {
+    return _excludedSettings.contains(key);
+  }
 
   /// 导出/上传前剔除本机专属键
   static Map<dynamic, dynamic> stripDeviceLocalSettings(
@@ -461,7 +477,7 @@ class ProfileBackupService extends GetxService {
     for (final entry
         in LocalStorageService.instance.settingsBox.toMap().entries) {
       final key = entry.key.toString();
-      if (_excludedSettings.contains(key)) {
+      if (isExcludedSetting(key)) {
         continue;
       }
       result[key] = _safeJsonValue(entry.value);
@@ -596,7 +612,7 @@ class ProfileBackupService extends GetxService {
         }
         continue;
       }
-      if (_excludedSettings.contains(key)) {
+      if (isExcludedSetting(key)) {
         continue;
       }
       values[key] = entry.value;
@@ -671,7 +687,7 @@ class ProfileBackupService extends GetxService {
 
   Future<void> _clearImportableSettings() async {
     final keys = LocalStorageService.instance.settingsBox.keys
-        .where((key) => !_excludedSettings.contains(key.toString()))
+        .where((key) => !isExcludedSetting(key.toString()))
         .toList();
     if (keys.isNotEmpty) {
       await LocalStorageService.instance.settingsBox.deleteAll(keys);
