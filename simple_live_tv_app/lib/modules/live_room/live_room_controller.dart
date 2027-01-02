@@ -62,6 +62,10 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   int _autoSwitchOfflineHops = 0;
   DateTime? _firstOfflineHopAt;
   static const int _maxAutoSwitchOfflineHops = 3;
+  int _roomLoadGeneration = 0;
+  bool _roomDataLoading = false;
+  String? _playUrlsRoomKey;
+  int? _playUrlsRoomGeneration;
 
   /// 离线换台首次检索失败后是否已补试过（每次进房/刷新重置）
   bool _offlineSwitchRetried = false;
@@ -314,15 +318,23 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
 
   void refreshRoom() {
     //messages.clear();
+    _roomLoadGeneration++;
     _resetPlaybackRecoveryBookkeeping();
     liveDanmaku.stop();
     _clearDanmuDedupeState();
-
+    _clearPlaybackState();
     loadData();
   }
 
   /// 暂停/继续（遥控器媒体键触发）：继续时刷新直播流回到最新画面
   Future<void> togglePlayPause() async {
+    if (_roomDataLoading) {
+      return;
+    }
+    if (!liveStatus.value || detail.value == null || !_canUsePlaybackUrls()) {
+      refreshRoom();
+      return;
+    }
     if (userPaused.value) {
       userPaused.value = false;
       await player.play();
@@ -463,6 +475,9 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   /// （否则异常从 unawaited 跑掉，连重开房间的降级都不会走），
   /// 失败时降级重开房间；短时间内反复刷新则判定失败走自动换台。
   Future<void> _refreshPlayerFromWatchdog() async {
+    if (!_canUsePlaybackUrls()) {
+      return;
+    }
     final now = DateTime.now();
     _watchdogRefreshTimes.add(now);
     _watchdogRefreshTimes.removeWhere(
@@ -1035,35 +1050,134 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     Log.d("弹幕服务器连接成功");
   }
 
+  bool _isRoomLoadCurrent(int generation) {
+    return !_roomDisposed && generation == _roomLoadGeneration;
+  }
+
+  String _roomKeyForDetail(LiveRoomDetail detail) {
+    final resolvedRoomId = detail.roomId.isNotEmpty ? detail.roomId : roomId;
+    return "${site.id}_$resolvedRoomId";
+  }
+
+  bool _playUrlsBelongToCurrentRoom() {
+    final currentDetail = detail.value;
+    if (currentDetail == null) {
+      return false;
+    }
+    return _playUrlsRoomKey == _roomKeyForDetail(currentDetail);
+  }
+
+  bool _canUsePlaybackUrls() {
+    return liveStatus.value &&
+        detail.value != null &&
+        playUrls.isNotEmpty &&
+        _playUrlsBelongToCurrentRoom() &&
+        currentLineIndex >= 0 &&
+        currentLineIndex < playUrls.length;
+  }
+
+  void _clearPlaybackState({
+    bool clearDetail = false,
+    bool resetLiveStatus = false,
+  }) {
+    _playerGeneration++;
+    _playUrlsRoomKey = null;
+    _playUrlsRoomGeneration = null;
+    playUrls.clear();
+    playHeaders = null;
+    qualites.clear();
+    currentQuality = -1;
+    currentQualityInfo.value = "";
+    currentLineIndex = -1;
+    currentLineInfo.value = "";
+    userPaused.value = false;
+    _lastWatchdogPosition = null;
+    _stallSampleCount = 0;
+    _bufferingSampleCount = 0;
+    _videoOutputDropSamples = 0;
+    _lastVideoOutputDropCount = null;
+    _outputDropSamplePending = false;
+    _watchdogRefreshing = false;
+    _lastWatchdogRefreshAt = null;
+    if (clearDetail) {
+      detail.value = null;
+    }
+    if (resetLiveStatus) {
+      liveStatus.value = false;
+    }
+  }
+
+  Future<void> _stopPlaybackBestEffort(
+      {int? expectedRoomLoadGeneration}) async {
+    if (expectedRoomLoadGeneration != null &&
+        expectedRoomLoadGeneration != _roomLoadGeneration) {
+      return;
+    }
+    try {
+      await player.stop();
+    } catch (e, stackTrace) {
+      Log.e("停止旧房间播放失败: $e", stackTrace);
+    }
+  }
+
+  void _deactivatePlaybackForRoomState({
+    int? expectedRoomLoadGeneration,
+    bool clearDetail = false,
+    bool resetLiveStatus = false,
+  }) {
+    _clearPlaybackState(
+      clearDetail: clearDetail,
+      resetLiveStatus: resetLiveStatus,
+    );
+    unawaited(
+      _stopPlaybackBestEffort(
+        expectedRoomLoadGeneration: expectedRoomLoadGeneration,
+      ),
+    );
+  }
+
   /// 加载直播间信息
   void loadData() async {
+    final loadGeneration = ++_roomLoadGeneration;
+    _roomDataLoading = true;
     totalViewers.value = 0;
     playbackLoadError.value = "";
     _resetPlaybackRecoveryBookkeeping();
+    _clearPlaybackState();
     // 换房丢弃上一间房的弹幕缓冲，避免旧房弹幕漏进新房
     _cancelDanmakuFlushTimer();
     try {
       pageLoadding.value = true;
-      detail.value = await site.liveSite.getRoomDetail(roomId: roomId);
+      final loadedDetail = await site.liveSite.getRoomDetail(roomId: roomId);
+      if (!_isRoomLoadCurrent(loadGeneration)) {
+        return;
+      }
+      detail.value = loadedDetail;
 
       addHistory();
       // online == -1 表示平台未下发房间级人数（未知），界面按 0 展示，
       // 不把 -1 透传给显示层
-      online.value = detail.value!.online < 0 ? 0 : detail.value!.online;
-      liveStatus.value = detail.value!.status || detail.value!.isRecord;
+      online.value = loadedDetail.online < 0 ? 0 : loadedDetail.online;
+      liveStatus.value = loadedDetail.status || loadedDetail.isRecord;
       if (liveStatus.value) {
         _autoSwitchOfflineHops = 0;
-        getPlayQualites();
+        unawaited(getPlayQualites(loadGeneration: loadGeneration));
       } else {
+        _deactivatePlaybackForRoomState(
+          expectedRoomLoadGeneration: loadGeneration,
+        );
         _scheduleAutoSwitchFromOfflineRoom();
       }
-      if (detail.value!.isRecord) {
+      if (loadedDetail.isRecord) {
         SmartDialog.showToast("当前主播未开播，正在轮播录像");
       }
 
       initDanmau();
-      liveDanmaku.start(detail.value?.danmakuData);
+      liveDanmaku.start(loadedDetail.danmakuData);
     } catch (e, stackTrace) {
+      if (!_isRoomLoadCurrent(loadGeneration)) {
+        return;
+      }
       Log.e("读取直播间信息失败：${site.id}/$roomId", stackTrace);
       // 房间被封禁/下播后禁止进入等：清掉上一间房残留信息，
       // 落到带重试按钮的错误页（不再只弹 toast 卡在“未开播”），
@@ -1071,26 +1185,49 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       detail.value = null;
       liveStatus.value = false;
       playbackLoadError.value = "直播间加载失败，请稍后重试\n($e)";
+      _deactivatePlaybackForRoomState(
+        expectedRoomLoadGeneration: loadGeneration,
+      );
       _scheduleAutoSwitchFromOfflineRoom();
     } finally {
-      pageLoadding.value = false;
+      if (_isRoomLoadCurrent(loadGeneration)) {
+        _roomDataLoading = false;
+        pageLoadding.value = false;
+      }
     }
   }
 
   /// 初始化播放器
-  Future<void> getPlayQualites() async {
+  Future<void> getPlayQualites({required int loadGeneration}) async {
+    if (!_isRoomLoadCurrent(loadGeneration) || detail.value == null) {
+      return;
+    }
     playbackLoadError.value = "";
     qualites.clear();
     currentQuality = -1;
+    currentQualityInfo.value = "";
+    playUrls.clear();
+    playHeaders = null;
+    _playUrlsRoomKey = null;
+    _playUrlsRoomGeneration = null;
+    currentLineIndex = -1;
+    currentLineInfo.value = "";
     try {
+      final roomDetail = detail.value!;
       var playQualites =
-          await site.liveSite.getPlayQualites(detail: detail.value!);
+          await site.liveSite.getPlayQualites(detail: roomDetail);
+      if (!_isRoomLoadCurrent(loadGeneration)) {
+        return;
+      }
 
       if (playQualites.isEmpty) {
         playbackLoadError.value = "无法读取播放清晰度，请稍后重试";
         Log.e(
           "播放清晰度列表为空：${site.id}/$roomId",
           StackTrace.current,
+        );
+        _deactivatePlaybackForRoomState(
+          expectedRoomLoadGeneration: loadGeneration,
         );
         return;
       }
@@ -1126,26 +1263,54 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         currentQuality = middle;
       }
 
-      await getPlayUrl();
+      await getPlayUrl(loadGeneration: loadGeneration);
     } catch (e, stackTrace) {
+      if (!_isRoomLoadCurrent(loadGeneration)) {
+        return;
+      }
       Log.e("读取播放清晰度失败：${site.id}/$roomId error=$e", stackTrace);
       playbackLoadError.value = e.toString();
+      _deactivatePlaybackForRoomState(
+        expectedRoomLoadGeneration: loadGeneration,
+      );
     }
   }
 
-  Future<void> getPlayUrl() async {
+  Future<void> getPlayUrl({int? loadGeneration}) async {
+    final targetLoadGeneration = loadGeneration ?? _roomLoadGeneration;
+    if (!_isRoomLoadCurrent(targetLoadGeneration) ||
+        detail.value == null ||
+        currentQuality < 0 ||
+        currentQuality >= qualites.length) {
+      return;
+    }
     playUrls.clear();
+    playHeaders = null;
+    _playUrlsRoomKey = null;
+    _playUrlsRoomGeneration = null;
     currentQualityInfo.value = qualites[currentQuality].quality;
     currentLineInfo.value = "";
     currentLineIndex = -1;
-    var playUrl = await site.liveSite
-        .getPlayUrls(detail: detail.value!, quality: qualites[currentQuality]);
+    final roomDetail = detail.value!;
+    final quality = qualites[currentQuality];
+    var playUrl = await site.liveSite.getPlayUrls(
+      detail: roomDetail,
+      quality: quality,
+    );
+    if (!_isRoomLoadCurrent(targetLoadGeneration)) {
+      return;
+    }
     if (playUrl.urls.isEmpty) {
       playbackLoadError.value = "无法读取播放地址，请稍后重试";
+      _deactivatePlaybackForRoomState(
+        expectedRoomLoadGeneration: targetLoadGeneration,
+      );
       return;
     }
     playUrls.value = playUrl.urls;
     playHeaders = playUrl.headers;
+    _playUrlsRoomKey = _roomKeyForDetail(roomDetail);
+    _playUrlsRoomGeneration = targetLoadGeneration;
     currentLineIndex = 0;
     currentLineInfo.value = "线路${currentLineIndex + 1}";
     //重置错误次数
@@ -1154,14 +1319,22 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   }
 
   Future<bool> _reloadPlayUrls({bool silent = false}) async {
-    if (detail.value == null ||
+    final loadGeneration = _roomLoadGeneration;
+    final roomDetail = detail.value;
+    if (!liveStatus.value ||
+        roomDetail == null ||
         currentQuality < 0 ||
         currentQuality >= qualites.length) {
       return false;
     }
     currentQualityInfo.value = qualites[currentQuality].quality;
-    var playUrl = await site.liveSite
-        .getPlayUrls(detail: detail.value!, quality: qualites[currentQuality]);
+    var playUrl = await site.liveSite.getPlayUrls(
+      detail: roomDetail,
+      quality: qualites[currentQuality],
+    );
+    if (!_isRoomLoadCurrent(loadGeneration)) {
+      return false;
+    }
     if (playUrl.urls.isEmpty) {
       if (!silent) {
         SmartDialog.showToast("无法读取播放地址");
@@ -1170,6 +1343,8 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     }
     playUrls.value = playUrl.urls;
     playHeaders = playUrl.headers;
+    _playUrlsRoomKey = _roomKeyForDetail(roomDetail);
+    _playUrlsRoomGeneration = loadGeneration;
     if (currentLineIndex < 0) {
       currentLineIndex = 0;
     } else if (currentLineIndex >= playUrls.length) {
@@ -1195,6 +1370,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   /// 并发调用时旧请求直接返回 true（表示已被新请求接管，调用方无需降级）。
   Future<bool> setPlayer({bool refreshUrls = false}) async {
     final generation = ++_playerGeneration;
+    final roomLoadGeneration = _roomLoadGeneration;
     // 切换清晰度/线路意味着回到正常播放，清除暂停状态
     userPaused.value = false;
     if (refreshUrls) {
@@ -1206,11 +1382,21 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         return false;
       }
     }
+    if (!_isRoomLoadCurrent(roomLoadGeneration) ||
+        !_canUsePlaybackUrls() ||
+        _playUrlsRoomGeneration != roomLoadGeneration) {
+      return false;
+    }
     currentLineInfo.value = "线路${currentLineIndex + 1}";
     errorMsg.value = "";
     await initializePlayer();
     if (generation != _playerGeneration) {
       return true;
+    }
+    if (!_isRoomLoadCurrent(roomLoadGeneration) ||
+        !_canUsePlaybackUrls() ||
+        _playUrlsRoomGeneration != roomLoadGeneration) {
+      return false;
     }
     // 全平台：停止旧流并等待资源释放，避免解码器/Surface 渲染冲突
     // （此前仅桌面平台 stop，Android 上快速重开易触发 MediaCodec 竞态）
@@ -1224,6 +1410,11 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     }
     if (generation != _playerGeneration) {
       return true;
+    }
+    if (!_isRoomLoadCurrent(roomLoadGeneration) ||
+        !_canUsePlaybackUrls() ||
+        _playUrlsRoomGeneration != roomLoadGeneration) {
+      return false;
     }
     try {
       await player.open(
@@ -1241,6 +1432,12 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     await player.setVolume(
       muted.value ? 0 : AppSettingsController.instance.effectivePlayerVolume,
     );
+    if (generation != _playerGeneration ||
+        !_isRoomLoadCurrent(roomLoadGeneration) ||
+        !_canUsePlaybackUrls() ||
+        _playUrlsRoomGeneration != roomLoadGeneration) {
+      return true;
+    }
 
     Log.d("播放链接\r\n：${playUrls[currentLineIndex]}");
     _startPlaybackWatchdog();
@@ -1338,6 +1535,9 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
 
   void _markPlaybackGivenUp({bool fromError = false, String? error}) {
     liveStatus.value = false;
+    _deactivatePlaybackForRoomState(
+      expectedRoomLoadGeneration: _roomLoadGeneration,
+    );
     if (fromError) {
       errorMsg.value = "播放失败";
       SmartDialog.showToast("播放失败:${error ?? ''}");
@@ -1348,11 +1548,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   /// 限量重开当前流恢复，避免与正常切房/刷新互相干扰
   @override
   void onInvalidVideoSize() {
-    if (!liveStatus.value || userPaused.value) {
-      return;
-    }
-    // 播放地址尚未就绪（如清晰度还在读取）时不重开，避免越界
-    if (playUrls.isEmpty || currentLineIndex < 0) {
+    if (!_canUsePlaybackUrls() || userPaused.value) {
       return;
     }
     final now = DateTime.now();
@@ -1378,6 +1574,9 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
 
   @override
   void mediaEnd() async {
+    if (!_canUsePlaybackUrls()) {
+      return;
+    }
     if (mediaErrorRetryCount < 2 && !_playbackRecoveryStormDetected) {
       Log.d("播放结束，尝试第${mediaErrorRetryCount + 1}次刷新");
       if (mediaErrorRetryCount == 1) {
@@ -1397,6 +1596,9 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   int mediaErrorRetryCount = 0;
   @override
   void mediaError(String error) async {
+    if (!_canUsePlaybackUrls()) {
+      return;
+    }
     if (mediaErrorRetryCount < 2 && !_playbackRecoveryStormDetected) {
       Log.d("播放失败，尝试第${mediaErrorRetryCount + 1}次刷新");
       if (mediaErrorRetryCount == 1) {
@@ -1758,12 +1960,12 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     // 重新设置LiveDanmaku
     liveDanmaku = site.liveSite.getDanmaku();
 
+    // 先让旧房间加载流程与旧地址全部失效，再停止播放
+    _roomLoadGeneration++;
+    _clearPlaybackState(clearDetail: true, resetLiveStatus: true);
+
     // 停止播放
     await player.stop();
-
-    // 清掉上一间房的信息再加载，避免加载失败时残留旧房标题/头像
-    detail.value = null;
-    liveStatus.value = false;
 
     // 刷新信息
     loadData();

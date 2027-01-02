@@ -113,6 +113,10 @@ class AppSettingsController extends GetxController {
         .getValue(LocalStorageService.kDanmuKeywordShieldEnable, true);
     danmuUserShieldEnable.value = LocalStorageService.instance
         .getValue(LocalStorageService.kDanmuUserShieldEnable, true);
+    danmuSuperChatShieldEnable.value = LocalStorageService.instance.getValue(
+      LocalStorageService.kDanmuSuperChatShieldEnable,
+      true,
+    );
     danmuStrokeWidth.value = LocalStorageService.instance
         .getValue(LocalStorageService.kDanmuStrokeWidth, 2.0);
     danmuStrokeEnable.value = LocalStorageService.instance
@@ -1486,6 +1490,14 @@ class AppSettingsController extends GetxController {
     danmuUserShieldEnable.value = e;
     LocalStorageService.instance
         .setValue(LocalStorageService.kDanmuUserShieldEnable, e);
+  }
+
+  /// 是否把关键词屏蔽和用户屏蔽同样应用到 SC / 头条（默认开启）。
+  var danmuSuperChatShieldEnable = true.obs;
+  void setDanmuSuperChatShieldEnable(bool e) {
+    danmuSuperChatShieldEnable.value = e;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kDanmuSuperChatShieldEnable, e);
   }
 
   RxSet<String> shieldList = <String>{}.obs;

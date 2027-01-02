@@ -92,6 +92,8 @@ class LocalStorageService extends GetxService {
   static const String kDanmuShieldEnable = "DanmuShieldEnable";
   static const String kDanmuKeywordShieldEnable = "DanmuKeywordShieldEnable";
   static const String kDanmuUserShieldEnable = "DanmuUserShieldEnable";
+  static const String kDanmuSuperChatShieldEnable =
+      "DanmuSuperChatShieldEnable";
   static const String kDanmuFontWeight = "DanmuFontWeight";
   static const String kContributionRankEnable = "ContributionRankEnable";
   static const String kHardwareDecode = "HardwareDecode";

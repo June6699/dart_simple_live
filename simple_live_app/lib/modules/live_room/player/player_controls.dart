@@ -12,6 +12,7 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/player_superchat_timing.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/widgets/compact_player_bar.dart';
 import 'package:simple_live_app/widgets/player_status_overlay.dart';
@@ -67,15 +68,15 @@ Widget buildFullControls(
                 !controller.lockControlsState.value,
           ),
         ),
-        _buildPlayerSuperChatOverlay(
-          controller,
-          padding: padding,
-          avoidStatusOverlay: true,
-        ),
         _buildBufferingIndicator(videoState),
         _buildGestureLayer(
           controller,
           enableQuickAccessLongPress: true,
+        ),
+        _buildPlayerSuperChatOverlay(
+          controller,
+          padding: padding,
+          avoidStatusOverlay: true,
         ),
         _buildFullTopBar(
           controller,
@@ -144,9 +145,9 @@ Widget buildControls(
       children: [
         const SizedBox.expand(),
         buildDanmuView(videoState, controller),
-        _buildPlayerSuperChatOverlay(controller),
         _buildBufferingIndicator(videoState),
         _buildGestureLayer(controller),
+        _buildPlayerSuperChatOverlay(controller),
         _buildNormalBottomBar(
           controller,
           isPortrait: isPortrait,
@@ -190,7 +191,7 @@ Widget _buildPlayerSuperChatOverlay(
     if (!settings.playershowSuperChat.value) {
       return const SizedBox.shrink();
     }
-    var bottom = 24.0;
+    var bottom = 24.0 + padding.bottom;
     if (avoidStatusOverlay) {
       final controlsVisible = controller.showControlsState.value &&
           !controller.lockControlsState.value;
@@ -206,10 +207,20 @@ Widget _buildPlayerSuperChatOverlay(
             8;
       }
     }
-    return Positioned(
-      left: 24,
-      bottom: bottom,
-      child: PlayerSuperChatOverlay(controller: controller),
+    final top = avoidStatusOverlay ? padding.top + 56 : 12.0;
+    return Positioned.fill(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 24 + padding.left,
+          right: 12 + padding.right,
+          top: top,
+          bottom: bottom,
+        ),
+        child: Align(
+          alignment: Alignment.bottomLeft,
+          child: PlayerSuperChatOverlay(controller: controller),
+        ),
+      ),
     );
   });
 }
@@ -507,123 +518,123 @@ Widget _buildFullBottomBar(
         child: smallWindow
             ? _buildSmallWindowBottomBar(controller, showDanmaku)
             : Row(
-          children: [
-            IconButton(
-              onPressed: controller.refreshRoom,
-              icon: const Icon(
-                Remix.refresh_line,
-                color: Colors.white,
+                children: [
+                  IconButton(
+                    onPressed: controller.refreshRoom,
+                    icon: const Icon(
+                      Remix.refresh_line,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Obx(
+                    () => IconButton(
+                      onPressed: controller.togglePlayPauseWithRefresh,
+                      icon: Icon(
+                        controller.playingState.value
+                            ? Icons.pause
+                            : Icons.play_arrow,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      controller.setDanmakuVisible(!showDanmaku);
+                    },
+                    icon: ImageIcon(
+                      AssetImage(
+                        showDanmaku
+                            ? 'assets/icons/icon_danmaku_close.png'
+                            : 'assets/icons/icon_danmaku_open.png',
+                      ),
+                      size: 24,
+                      color: Colors.white,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => showDanmakuSettings(controller),
+                    icon: const ImageIcon(
+                      AssetImage('assets/icons/icon_danmaku_setting.png'),
+                      size: 24,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      controller.liveDuration.value,
+                      style: const TextStyle(fontSize: 14, color: Colors.white),
+                    ),
+                  ),
+                  const Expanded(child: SizedBox()),
+                  IconButton(
+                    key: volumeButtonKey,
+                    onPressed: () {
+                      final context = volumeButtonKey.currentContext;
+                      if (context == null) {
+                        return;
+                      }
+                      controller.showVolumeSlider(
+                        context,
+                        keepAlive: true,
+                      );
+                    },
+                    icon: Icon(
+                      controller.mutedState.value
+                          ? Icons.volume_off
+                          : Icons.volume_down,
+                      size: 24,
+                      color: Colors.white,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: controller.toggleMute,
+                    icon: Icon(
+                      controller.mutedState.value
+                          ? Icons.volume_off
+                          : Icons.volume_up,
+                      size: 24,
+                      color: Colors.white,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => showQualitesInfo(controller),
+                    child: Text(
+                      controller.currentQualityInfo.value,
+                      style: const TextStyle(color: Colors.white, fontSize: 15),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => showLinesInfo(controller),
+                    child: Text(
+                      controller.currentLineInfo.value,
+                      style: const TextStyle(color: Colors.white, fontSize: 15),
+                    ),
+                  ),
+                  if (!Platform.isAndroid && !Platform.isIOS)
+                    IconButton(
+                      onPressed: controller.enterSmallWindow,
+                      icon: const Icon(
+                        Icons.picture_in_picture,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                  IconButton(
+                    onPressed: () {
+                      if (controller.smallWindowState.value) {
+                        controller.exitSmallWindow();
+                      } else {
+                        controller.exitFull();
+                      }
+                    },
+                    icon: const Icon(
+                      Remix.fullscreen_exit_fill,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            Obx(
-              () => IconButton(
-                onPressed: controller.togglePlayPauseWithRefresh,
-                icon: Icon(
-                  controller.playingState.value
-                      ? Icons.pause
-                      : Icons.play_arrow,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            IconButton(
-              onPressed: () {
-                controller.setDanmakuVisible(!showDanmaku);
-              },
-              icon: ImageIcon(
-                AssetImage(
-                  showDanmaku
-                      ? 'assets/icons/icon_danmaku_close.png'
-                      : 'assets/icons/icon_danmaku_open.png',
-                ),
-                size: 24,
-                color: Colors.white,
-              ),
-            ),
-            IconButton(
-              onPressed: () => showDanmakuSettings(controller),
-              icon: const ImageIcon(
-                AssetImage('assets/icons/icon_danmaku_setting.png'),
-                size: 24,
-                color: Colors.white,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Text(
-                controller.liveDuration.value,
-                style: const TextStyle(fontSize: 14, color: Colors.white),
-              ),
-            ),
-            const Expanded(child: SizedBox()),
-            IconButton(
-              key: volumeButtonKey,
-              onPressed: () {
-                final context = volumeButtonKey.currentContext;
-                if (context == null) {
-                  return;
-                }
-                controller.showVolumeSlider(
-                  context,
-                  keepAlive: true,
-                );
-              },
-              icon: Icon(
-                controller.mutedState.value
-                    ? Icons.volume_off
-                    : Icons.volume_down,
-                size: 24,
-                color: Colors.white,
-              ),
-            ),
-            IconButton(
-              onPressed: controller.toggleMute,
-              icon: Icon(
-                controller.mutedState.value
-                    ? Icons.volume_off
-                    : Icons.volume_up,
-                size: 24,
-                color: Colors.white,
-              ),
-            ),
-            TextButton(
-              onPressed: () => showQualitesInfo(controller),
-              child: Text(
-                controller.currentQualityInfo.value,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
-              ),
-            ),
-            TextButton(
-              onPressed: () => showLinesInfo(controller),
-              child: Text(
-                controller.currentLineInfo.value,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
-              ),
-            ),
-            if (!Platform.isAndroid && !Platform.isIOS)
-              IconButton(
-                onPressed: controller.enterSmallWindow,
-                icon: const Icon(
-                  Icons.picture_in_picture,
-                  color: Colors.white,
-                  size: 24,
-                ),
-              ),
-            IconButton(
-              onPressed: () {
-                if (controller.smallWindowState.value) {
-                  controller.exitSmallWindow();
-                } else {
-                  controller.exitFull();
-                }
-              },
-              icon: const Icon(
-                Remix.fullscreen_exit_fill,
-                color: Colors.white,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   });
@@ -1329,73 +1340,29 @@ void showFollowUser(LiveRoomController controller) {
   );
 }
 
-class PlayerSuperChatCard extends StatefulWidget {
+class PlayerSuperChatCard extends StatelessWidget {
   final LiveSuperChatMessage message;
-  final VoidCallback onExpire;
-  final int duration;
+  final int countdown;
   final VoidCallback? onUserTap;
   final VoidCallback? onUserLongPress;
-  const PlayerSuperChatCard(
-      {required this.message,
-      required this.onExpire,
-      required this.duration,
-      this.onUserTap,
-      this.onUserLongPress,
-      Key? key})
-      : super(key: key);
-  @override
-  State<PlayerSuperChatCard> createState() => _PlayerSuperChatCardState();
-}
-
-class _PlayerSuperChatCardState extends State<PlayerSuperChatCard> {
-  Timer? timer;
-  late int countdown;
-  @override
-  void initState() {
-    super.initState();
-    _restartCountdown();
-  }
-
-  void _restartCountdown() {
-    timer?.cancel();
-    countdown = widget.duration;
-    timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (countdown <= 1) {
-        widget.onExpire();
-        timer?.cancel();
-        return;
-      }
-      setState(() {
-        countdown = (countdown - 1).clamp(0, 1 << 30).toInt();
-      });
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant PlayerSuperChatCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.message != widget.message ||
-        oldWidget.duration != widget.duration) {
-      _restartCountdown();
-    }
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
+  const PlayerSuperChatCard({
+    required this.message,
+    required this.countdown,
+    this.onUserTap,
+    this.onUserLongPress,
+    Key? key,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return Opacity(
       opacity: 0.65,
       child: SuperChatCard(
-        widget.message,
+        message,
         onExpire: () {},
         customCountdown: countdown,
-        onUserTap: widget.onUserTap,
-        onUserLongPress: widget.onUserLongPress,
+        onUserTap: onUserTap,
+        onUserLongPress: onUserLongPress,
       ),
     );
   }
@@ -1403,9 +1370,8 @@ class _PlayerSuperChatCardState extends State<PlayerSuperChatCard> {
 
 class LocalDisplaySC {
   LiveSuperChatMessage sc;
-  final DateTime expireAt;
-  final int duration;
-  LocalDisplaySC(this.sc, this.expireAt, this.duration);
+  DateTime expireAt;
+  LocalDisplaySC(this.sc, this.expireAt);
 
   String get fingerprint {
     final id = sc.id?.trim();
@@ -1426,7 +1392,8 @@ class PlayerSuperChatOverlay extends StatefulWidget {
 
 class _PlayerSuperChatOverlayState extends State<PlayerSuperChatOverlay> {
   final List<LocalDisplaySC> _displayed = [];
-  final Map<LocalDisplaySC, Timer> _timers = {};
+  final ScrollController _scrollController = ScrollController();
+  Timer? _ticker;
   late Worker _worker;
 
   String _fingerprintOf(LiveSuperChatMessage sc) {
@@ -1437,106 +1404,159 @@ class _PlayerSuperChatOverlayState extends State<PlayerSuperChatOverlay> {
     return "${sc.userName}|${sc.message}|${sc.price}|${sc.startTime.millisecondsSinceEpoch}";
   }
 
-  void _removeLocalSC(LocalDisplaySC localSC) {
-    _displayed.remove(localSC);
-    _timers.remove(localSC)?.cancel();
+  void _syncTicker() {
+    if (_displayed.isEmpty) {
+      _ticker?.cancel();
+      _ticker = null;
+      return;
+    }
+    _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        return;
+      }
+      final now = DateTime.now();
+      _displayed.removeWhere((e) => !e.expireAt.isAfter(now));
+      if (_displayed.isEmpty) {
+        _ticker?.cancel();
+        _ticker = null;
+      }
+      setState(() {});
+    });
   }
 
-  void _addSC(LiveSuperChatMessage sc, {int? customSeconds}) {
+  void _upsertSC(LiveSuperChatMessage sc, {bool notify = true}) {
+    final now = DateTime.now();
     final fingerprint = _fingerprintOf(sc);
-    int showSeconds = (customSeconds ?? 15).clamp(1, 1 << 30).toInt();
     final currentIndex = _displayed.indexWhere(
       (e) => e.fingerprint == fingerprint,
     );
+    if (isSuperChatExpired(sc.endTime, now)) {
+      if (currentIndex >= 0) {
+        _displayed.removeAt(currentIndex);
+      }
+      _syncTicker();
+      if (notify && mounted) {
+        setState(() {});
+      }
+      return;
+    }
     if (currentIndex >= 0) {
       final current = _displayed[currentIndex];
       current.sc = sc;
-      setState(() {});
+      current.expireAt = sc.endTime;
+      _syncTicker();
+      if (notify && mounted) {
+        setState(() {});
+      }
       return;
     }
-    final expireAt = DateTime.now().add(Duration(seconds: showSeconds));
-    final localSC = LocalDisplaySC(sc, expireAt, showSeconds);
-    _displayed.add(localSC);
-    _timers[localSC] = Timer(Duration(seconds: showSeconds), () {
-      setState(() {
-        _removeLocalSC(localSC);
-      });
-    });
-    setState(() {});
+    _displayed.add(LocalDisplaySC(sc, sc.endTime));
+    _syncTicker();
+    if (notify && mounted) {
+      setState(() {});
+    }
+  }
+
+  int _remainingSeconds(LocalDisplaySC localSC) {
+    return remainingSuperChatSeconds(localSC.expireAt, DateTime.now());
   }
 
   @override
   void initState() {
     super.initState();
     // 初始化时先把仍在有效期内的头条恢复到播放器悬浮层里。
-    final now = DateTime.now().millisecondsSinceEpoch;
-    for (var sc in widget.controller.superChats) {
-      int remain = (sc.endTime.millisecondsSinceEpoch - now) ~/ 1000;
-      if (remain > 0) {
-        _addSC(sc, customSeconds: remain < 15 ? remain : 15);
-      }
+    for (final sc in widget.controller.superChats) {
+      _upsertSC(sc, notify: false);
     }
     // 监听头条列表变化，同步更新悬浮展示队列。
     _worker =
         ever<List<LiveSuperChatMessage>>(widget.controller.superChats, (list) {
-      for (var sc in list) {
-        final remain = sc.endTime.difference(DateTime.now()).inSeconds;
-        _addSC(sc, customSeconds: remain > 0 && remain < 15 ? remain : 15);
+      for (final sc in list) {
+        _upsertSC(sc, notify: false);
       }
       final latestFingerprints = list.map(_fingerprintOf).toSet();
-      for (final localSC in _displayed.toList()) {
-        if (!latestFingerprints.contains(localSC.fingerprint)) {
-          _removeLocalSC(localSC);
-        }
+      _displayed.removeWhere(
+        (localSC) => !latestFingerprints.contains(localSC.fingerprint),
+      );
+      _syncTicker();
+      if (mounted) {
+        setState(() {});
       }
-      setState(() {});
     });
   }
 
   @override
   void dispose() {
     _worker.dispose();
-    for (var t in _timers.values) {
-      t.cancel();
-    }
+    _ticker?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final sorted = _displayed.toList()
-      ..sort((a, b) => a.sc.endTime.compareTo(b.sc.endTime));
-    if (AppSettingsController.instance.superChatSortDesc.value) {
-      sorted.replaceRange(0, sorted.length, sorted.reversed);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var localSC in sorted)
-          Padding(
-            key: ValueKey(localSC.fingerprint),
-            padding: const EdgeInsets.only(bottom: 12),
-            child: SizedBox(
-              width: 240,
-              child: PlayerSuperChatCard(
-                key: ValueKey(localSC.fingerprint),
-                message: localSC.sc,
-                onExpire: () {
-                  setState(() {
-                    _removeLocalSC(localSC);
-                  });
-                },
-                duration: localSC.duration,
-                onUserTap: () => widget.controller.showUserActions(
-                  localSC.sc.userName,
-                  messageContent: localSC.sc.message,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sorted = _displayed.toList()
+          ..sort((a, b) => a.sc.endTime.compareTo(b.sc.endTime));
+        if (AppSettingsController.instance.superChatSortDesc.value) {
+          sorted.replaceRange(0, sorted.length, sorted.reversed);
+        }
+        if (sorted.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final maxWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth.clamp(0.0, 240.0).toDouble()
+            : 240.0;
+        final maxHeight = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : double.infinity;
+        final scrollView = SingleChildScrollView(
+          controller: _scrollController,
+          reverse: true,
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var localSC in sorted)
+                Padding(
+                  key: ValueKey(localSC.fingerprint),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: SizedBox(
+                    width: maxWidth,
+                    child: PlayerSuperChatCard(
+                      key: ValueKey(localSC.fingerprint),
+                      message: localSC.sc,
+                      countdown: _remainingSeconds(localSC),
+                      onUserTap: () => widget.controller.showUserActions(
+                        localSC.sc.userName,
+                        messageContent: localSC.sc.message,
+                      ),
+                      onUserLongPress: () =>
+                          widget.controller.copyUserName(localSC.sc.userName),
+                    ),
+                  ),
                 ),
-                onUserLongPress: () =>
-                    widget.controller.copyUserName(localSC.sc.userName),
-              ),
-            ),
+            ],
           ),
-      ],
+        );
+        final isDesktop =
+            Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: maxWidth,
+            maxHeight: maxHeight,
+          ),
+          child: isDesktop
+              ? Scrollbar(
+                  controller: _scrollController,
+                  interactive: true,
+                  child: scrollView,
+                )
+              : scrollView,
+        );
+      },
     );
   }
 }

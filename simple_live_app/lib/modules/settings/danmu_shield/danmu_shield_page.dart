@@ -69,6 +69,15 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
                   onChanged: settings.setDanmuUserShieldEnable,
                 ),
               ),
+              AppStyle.divider,
+              Obx(
+                () => SettingsSwitch(
+                  title: "SC / 头条应用关键词和用户屏蔽",
+                  subtitle: "开启后关键词屏蔽和用户屏蔽同样过滤 SC 与头条；关闭后仅作用于普通弹幕，不会屏蔽全部 SC",
+                  value: settings.danmuSuperChatShieldEnable.value,
+                  onChanged: settings.setDanmuSuperChatShieldEnable,
+                ),
+              ),
             ],
           ),
         ),

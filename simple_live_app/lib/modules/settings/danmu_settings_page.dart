@@ -150,6 +150,15 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                 ),
               ),
               AppStyle.divider,
+              Obx(
+                () => SettingsSwitch(
+                  title: "SC / 头条应用关键词和用户屏蔽",
+                  subtitle: "开启后关键词屏蔽和用户屏蔽同样过滤 SC 与头条；关闭后仅作用于普通弹幕，不会屏蔽全部 SC",
+                  value: controller.danmuSuperChatShieldEnable.value,
+                  onChanged: controller.setDanmuSuperChatShieldEnable,
+                ),
+              ),
+              AppStyle.divider,
               SettingsAction(
                 title: "打开屏蔽管理",
                 onTap: onTapDanmuShield ??

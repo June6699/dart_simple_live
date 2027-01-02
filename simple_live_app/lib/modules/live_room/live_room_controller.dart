@@ -26,6 +26,7 @@ import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
 import 'package:simple_live_app/modules/live_room/listen_live_page.dart';
 import 'package:simple_live_app/modules/live_room/live_status_refresh_policy.dart';
+import 'package:simple_live_app/modules/live_room/live_room_shield_policy.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
@@ -176,8 +177,11 @@ class LiveRoomController extends PlayerController
   /// 离线换台首次检索失败后是否已补试过（每次进房/刷新重置）
   bool _offlineSwitchRetried = false;
   bool _roomSwitching = false;
+  bool _roomDataLoading = false;
   Site? _pendingRoomSite;
   String? _pendingRoomId;
+  String? _playUrlsRoomKey;
+  int? _playUrlsLoadGeneration;
   var contributionRankLoading = false.obs;
   var contributionRankFetched = false.obs;
   Rx<String?> contributionRankError = Rx<String?>(null);
@@ -575,6 +579,20 @@ class LiveRoomController extends PlayerController
       return list.reversed.toList();
     }
     return list;
+  }
+
+  bool _isSuperChatShielded(LiveSuperChatMessage superChat) {
+    final settings = AppSettingsController.instance;
+    if (!shouldApplyShieldRulesToSuperChat(
+      shieldEnabled: settings.danmuShieldEnable.value,
+      superChatShieldEnabled: settings.danmuSuperChatShieldEnable.value,
+    )) {
+      return false;
+    }
+    if (_isUserShielded(superChat.userName)) {
+      return true;
+    }
+    return _isKeywordShielded(_superChatToLiveMessage(superChat));
   }
 
   bool _isUserShielded(String userName) {
@@ -1210,6 +1228,9 @@ class LiveRoomController extends PlayerController
         liveStatus.value = false;
         _onlineRefreshTimer?.cancel();
         _onlineRefreshTimer = null;
+        _deactivatePlaybackForRoomState(
+          expectedLoadGeneration: refreshGeneration,
+        );
         _restartSuperChatRefreshTimer();
       } catch (e) {
         _onlineStatusRefreshPolicy.reset();
@@ -1920,11 +1941,10 @@ class LiveRoomController extends PlayerController
       }
       final superChat =
           _sanitizeSuperChatMessage(msg.data as LiveSuperChatMessage);
-      if (_isUserShielded(superChat.userName) ||
-          isTempMutedUser(superChat.userName)) {
+      if (isTempMutedUser(superChat.userName)) {
         return;
       }
-      if (_isKeywordShielded(_superChatToLiveMessage(superChat))) {
+      if (_isSuperChatShielded(superChat)) {
         return;
       }
       _appendSuperChats([superChat]);
@@ -1992,6 +2012,11 @@ class LiveRoomController extends PlayerController
     final targetSite = site;
     final targetRoomId = roomId;
     final loadStopwatch = Stopwatch()..start();
+    _roomDataLoading = true;
+    // 任何重新加载都先让旧播放地址/清晰度失效，防止刷新或切房期间
+    // 旧房间的地址被恢复链路重新打开；正在播放的旧流只继续到新地址打开
+    // 或确认未开播/失败时被停止。
+    _clearPlaybackState();
     if (!playerViewReady.value) {
       errorMsg.value = '';
       // Startup also runs for offline rooms. A waiting-page refresh must retry
@@ -2101,6 +2126,7 @@ class LiveRoomController extends PlayerController
         _autoSwitchOfflineHops = 0;
         getPlayQualites();
       } else {
+        _deactivatePlaybackForRoomState(expectedLoadGeneration: loadGeneration);
         _scheduleAutoSwitchFromOfflineRoom(loadGeneration);
       }
       if (detail.value!.isRecord) {
@@ -2128,9 +2154,11 @@ class LiveRoomController extends PlayerController
       // 进房失败（房间被封禁/下播后禁止进入等）与未开播房间同等对待：
       // 错误页保留手动重试，任一自动换台开关开启时同样检索下一个直播中的房间
       liveStatus.value = false;
+      _deactivatePlaybackForRoomState(expectedLoadGeneration: loadGeneration);
       _scheduleAutoSwitchFromOfflineRoom(loadGeneration);
     } finally {
       if (_isCurrentLoad(loadGeneration)) {
+        _roomDataLoading = false;
         _dismissLiveRoomLoadingOverlay();
       }
       loadStopwatch.stop();
@@ -2148,6 +2176,88 @@ class LiveRoomController extends PlayerController
     return !_roomDisposed && loadGeneration == _loadGeneration;
   }
 
+  String _roomKeyForDetail(LiveRoomDetail detail) {
+    final resolvedRoomId = detail.roomId.isNotEmpty ? detail.roomId : roomId;
+    return "${site.id}_$resolvedRoomId";
+  }
+
+  bool _playUrlsBelongToCurrentRoom() {
+    final currentDetail = detail.value;
+    if (currentDetail == null) {
+      return false;
+    }
+    return _playUrlsRoomKey == _roomKeyForDetail(currentDetail);
+  }
+
+  bool _canUsePlaybackUrls() {
+    return liveStatus.value &&
+        detail.value != null &&
+        playUrls.isNotEmpty &&
+        _playUrlsBelongToCurrentRoom() &&
+        currentLineIndex >= 0 &&
+        currentLineIndex < playUrls.length;
+  }
+
+  /// 让旧播放地址、清晰度和媒体代际全部失效。
+  /// 注意不会单独停止 player，调用方按当前房间是否仍有效决定是否停止。
+  void _clearPlaybackState({bool clearDetail = false}) {
+    _playbackMediaGeneration++;
+    _playUrlsRoomKey = null;
+    _playUrlsLoadGeneration = null;
+    playUrls.clear();
+    playHeaders = null;
+    qualites.clear();
+    currentQuality = -1;
+    currentQualityInfo.value = "";
+    currentLineIndex = -1;
+    currentLineInfo.value = "";
+    _lastKnownPlayerPosition = Duration.zero;
+    _lastWatchdogPosition = null;
+    _stallSampleCount = 0;
+    _bufferingSampleCount = 0;
+    _videoOutputDropSamples = 0;
+    _lastVideoOutputDropCount = null;
+    _outputDropSamplePending = false;
+    _watchdogRefreshing = false;
+    _lastWatchdogRefreshAt = null;
+    if (clearDetail) {
+      detail.value = null;
+    }
+  }
+
+  Future<void> _stopPlaybackBestEffort({int? expectedLoadGeneration}) async {
+    if (expectedLoadGeneration != null &&
+        !_isCurrentLoad(expectedLoadGeneration)) {
+      return;
+    }
+    if (!hasCreatedPlayer || isPlayerClosing) {
+      return;
+    }
+    try {
+      await _waitForPlayerReopen();
+      if (expectedLoadGeneration != null &&
+          !_isCurrentLoad(expectedLoadGeneration)) {
+        return;
+      }
+      if (isPlayerClosing) {
+        return;
+      }
+      await player.stop();
+    } catch (e, stackTrace) {
+      Log.e("停止旧房间播放失败：$e", stackTrace);
+    }
+  }
+
+  void _deactivatePlaybackForRoomState({
+    int? expectedLoadGeneration,
+    bool clearDetail = false,
+  }) {
+    _clearPlaybackState(clearDetail: clearDetail);
+    unawaited(
+      _stopPlaybackBestEffort(expectedLoadGeneration: expectedLoadGeneration),
+    );
+  }
+
   /// 读取可用清晰度并选择默认值
   Future<void> getPlayQualites() async {
     final loadGeneration = _loadGeneration;
@@ -2157,6 +2267,13 @@ class LiveRoomController extends PlayerController
     }
     qualites.clear();
     currentQuality = -1;
+    currentQualityInfo.value = "";
+    playUrls.clear();
+    playHeaders = null;
+    _playUrlsRoomKey = null;
+    _playUrlsLoadGeneration = null;
+    currentLineIndex = -1;
+    currentLineInfo.value = "";
 
     try {
       var playQualites =
@@ -2174,6 +2291,9 @@ class LiveRoomController extends PlayerController
         loadError.value = true;
         error = qualityError;
         errorStackTrace = StackTrace.current;
+        _deactivatePlaybackForRoomState(
+          expectedLoadGeneration: loadGeneration,
+        );
         return;
       }
       var qualityLevel = await getQualityLevel();
@@ -2223,6 +2343,7 @@ class LiveRoomController extends PlayerController
       loadError.value = true;
       error = e;
       errorStackTrace = stackTrace;
+      _deactivatePlaybackForRoomState(expectedLoadGeneration: loadGeneration);
     }
   }
 
@@ -2246,14 +2367,16 @@ class LiveRoomController extends PlayerController
     if (_roomDisposed) {
       return false;
     }
-    if (detail.value == null ||
+    final roomDetail = detail.value;
+    if (!liveStatus.value ||
+        roomDetail == null ||
         currentQuality < 0 ||
         currentQuality >= qualites.length) {
       return false;
     }
     currentQualityInfo.value = qualites[currentQuality].quality;
     var playUrl = await site.liveSite
-        .getPlayUrls(detail: detail.value!, quality: qualites[currentQuality]);
+        .getPlayUrls(detail: roomDetail, quality: qualites[currentQuality]);
     if (!_isCurrentLoad(loadGeneration)) {
       return false;
     }
@@ -2265,6 +2388,8 @@ class LiveRoomController extends PlayerController
     }
     playUrls.value = playUrl.urls;
     playHeaders = playUrl.headers;
+    _playUrlsRoomKey = _roomKeyForDetail(roomDetail);
+    _playUrlsLoadGeneration = loadGeneration;
     if (resetLine || currentLineIndex < 0) {
       currentLineIndex = 0;
     } else if (currentLineIndex >= playUrls.length) {
@@ -2277,6 +2402,9 @@ class LiveRoomController extends PlayerController
   Future<void> getPlayUrl() async {
     final loadGeneration = _loadGeneration;
     playUrls.clear();
+    playHeaders = null;
+    _playUrlsRoomKey = null;
+    _playUrlsLoadGeneration = null;
     currentLineInfo.value = "";
     currentLineIndex = -1;
     if (!await _reloadPlayUrls(resetLine: true)) {
@@ -2300,6 +2428,8 @@ class LiveRoomController extends PlayerController
   Future<void> initPlaylist() async {
     final loadGeneration = _loadGeneration;
     if (_roomDisposed ||
+        !_canUsePlaybackUrls() ||
+        _playUrlsLoadGeneration != loadGeneration ||
         currentLineIndex < 0 ||
         currentLineIndex >= playUrls.length) {
       return;
@@ -2310,6 +2440,8 @@ class LiveRoomController extends PlayerController
     // stop the new media or prevent the new room from starting at all.
     while (true) {
       if (!_isCurrentLoad(loadGeneration) ||
+          !_canUsePlaybackUrls() ||
+          _playUrlsLoadGeneration != loadGeneration ||
           currentLineIndex < 0 ||
           currentLineIndex >= playUrls.length) {
         return;
@@ -2329,6 +2461,8 @@ class LiveRoomController extends PlayerController
     }
 
     if (!_isCurrentLoad(loadGeneration) ||
+        !_canUsePlaybackUrls() ||
+        _playUrlsLoadGeneration != loadGeneration ||
         currentLineIndex < 0 ||
         currentLineIndex >= playUrls.length) {
       return;
@@ -2347,6 +2481,11 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _openPlaylist(int loadGeneration) async {
+    if (!_isCurrentLoad(loadGeneration) ||
+        !_canUsePlaybackUrls() ||
+        _playUrlsLoadGeneration != loadGeneration) {
+      return;
+    }
     final mediaGeneration = ++_playbackMediaGeneration;
     currentLineInfo.value = "线路${currentLineIndex + 1}";
     errorMsg.value = "";
@@ -2388,9 +2527,15 @@ class LiveRoomController extends PlayerController
     if (!_isCurrentLoad(loadGeneration)) {
       return;
     }
+    if (!_canUsePlaybackUrls() || _playUrlsLoadGeneration != loadGeneration) {
+      return;
+    }
 
     await _stopDesktopPlayerBeforeOpen();
     if (!_isCurrentLoad(loadGeneration)) {
+      return;
+    }
+    if (!_canUsePlaybackUrls() || _playUrlsLoadGeneration != loadGeneration) {
       return;
     }
 
@@ -2477,6 +2622,9 @@ class LiveRoomController extends PlayerController
     if (!_isPlaybackEventCurrent(loadGeneration, mediaGeneration)) {
       return;
     }
+    if (!_canUsePlaybackUrls()) {
+      return;
+    }
     super.mediaEnd();
     if (Platform.isWindows && isBackground) {
       // Windows 后台/最小化期间栅格停摆，此时重开播放器会与纹理管线竞态
@@ -2550,6 +2698,7 @@ class LiveRoomController extends PlayerController
 
   void _markPlaybackGivenUp({bool fromError = false, String? error}) {
     liveStatus.value = false;
+    _deactivatePlaybackForRoomState(expectedLoadGeneration: _loadGeneration);
     if (fromError) {
       errorMsg.value = "播放失败";
       SmartDialog.showToast("播放失败: ${error ?? ''}");
@@ -2607,6 +2756,9 @@ class LiveRoomController extends PlayerController
     final loadGeneration = _loadGeneration;
     final mediaGeneration = _playbackMediaGeneration;
     if (!_isPlaybackEventCurrent(loadGeneration, mediaGeneration)) {
+      return;
+    }
+    if (!_canUsePlaybackUrls()) {
       return;
     }
     super.mediaError(error);
@@ -2839,12 +2991,28 @@ class LiveRoomController extends PlayerController
 
   @override
   void refreshPlayback() {
+    if (!_canUsePlaybackUrls()) {
+      return;
+    }
     // 手动刷新，直接触发错误恢复流程
     mediaError("用户手动刷新");
   }
 
   /// 暂停/继续：暂停冻结画面；继续时刷新直播流回到最新画面
   Future<void> togglePlayPauseWithRefresh() async {
+    if (_roomDataLoading) {
+      return;
+    }
+    if (!liveStatus.value || detail.value == null) {
+      if (!loadError.value) {
+        refreshRoom();
+      }
+      return;
+    }
+    if (!_canUsePlaybackUrls()) {
+      refreshRoom();
+      return;
+    }
     if (player.state.playing) {
       await player.pause();
       return;
@@ -2866,10 +3034,10 @@ class LiveRoomController extends PlayerController
         detail: detail.value,
       );
       final filtered = sc.map(_sanitizeSuperChatMessage).where((item) {
-        if (_isUserShielded(item.userName) || isTempMutedUser(item.userName)) {
+        if (isTempMutedUser(item.userName)) {
           return false;
         }
-        return !_isKeywordShielded(_superChatToLiveMessage(item));
+        return !_isSuperChatShielded(item);
       });
       _appendSuperChats(filtered);
       removeSuperChats();
@@ -4208,6 +4376,7 @@ class LiveRoomController extends PlayerController
         CurrentRoomService.instance.setRoom(currentSite, currentRoomId);
         _roomDisposed = false;
         _loadGeneration += 1;
+        _clearPlaybackState(clearDetail: true);
         tempMutedUsers.clear();
         danmakuViewportHeight.value = 0;
 
@@ -4230,6 +4399,7 @@ class LiveRoomController extends PlayerController
         await stopBackgroundPlaybackService();
         await _waitForPlayerReopen();
         if (hasCreatedPlayer) await player.stop();
+        _clearPlaybackState();
 
         // 重新拉取房间信息
         loadData();
@@ -4362,16 +4532,16 @@ ${errorStackTrace ?? ""}''');
     if (!hasCreatedPlayer ||
         since == null ||
         previousPosition == null ||
-        !liveStatus.value ||
-        currentLineIndex < 0 ||
-        playUrls.isEmpty) {
+        !_canUsePlaybackUrls()) {
       return;
     }
     if (DateTime.now().difference(since) < const Duration(seconds: 3)) {
       return;
     }
     await Future.delayed(const Duration(milliseconds: 1200));
-    if (!_isCurrentLoad(loadGeneration) || isBackground) {
+    if (!_isCurrentLoad(loadGeneration) ||
+        isBackground ||
+        !_canUsePlaybackUrls()) {
       return;
     }
     var currentPosition = _lastKnownPlayerPosition;
@@ -4382,7 +4552,7 @@ ${errorStackTrace ?? ""}''');
     if (!stalled) {
       return;
     }
-    if (!_isCurrentLoad(loadGeneration)) {
+    if (!_isCurrentLoad(loadGeneration) || !_canUsePlaybackUrls()) {
       return;
     }
     Log.d("$reason 后检测到播放停滞，尝试恢复");
@@ -4531,6 +4701,9 @@ ${errorStackTrace ?? ""}''');
     // （回前台整窗冻结），挂起到回前台由 _recoverPlaybackAfterForeground 统一恢复
     if (Platform.isWindows && isBackground) {
       Log.d("后台期间检测到停滞，回前台后再恢复");
+      return;
+    }
+    if (!_canUsePlaybackUrls()) {
       return;
     }
     final now = DateTime.now();
